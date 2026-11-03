@@ -25,12 +25,6 @@ class WorkspaceSwitcher extends Widget
     public $badges;
 
     /**
-     * @var callable|null function (WorkspaceModel $workspace): string, HTML added at the bottom of the
-     * menu for the active workspace (usage, credits). The caller encodes what it returns.
-     */
-    public $footer;
-
-    /**
      * Colours of the initials tiles; picked by workspace id so a workspace keeps its colour.
      */
     public const COLORS = 6;
@@ -63,7 +57,6 @@ class WorkspaceSwitcher extends Widget
             'entries' => $entries,
             'active' => $active,
             'links' => $active !== null ? $this->links($active['model']) : [],
-            'footer' => $active !== null && is_callable($this->footer) ? (string) call_user_func($this->footer, $active['model']) : '',
         ]);
     }
 

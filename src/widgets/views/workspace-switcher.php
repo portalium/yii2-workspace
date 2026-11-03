@@ -9,7 +9,6 @@ use portalium\workspace\widgets\WorkspaceSwitcher;
 /* @var $entries array[] */
 /* @var $active array|null null when the active workspace is not in the list */
 /* @var $links array[] */
-/* @var $footer string */
 
 $meta = function (array $entry) {
     $members = Module::t('{n, plural, =1{# member} other{# members}}', ['n' => $entry['members']]);
@@ -76,10 +75,6 @@ $check = '<svg class="ws-switcher-check" width="16" height="16" viewBox="0 0 24 
                     ['class' => 'dropdown-item ws-switcher-link']
                 ) ?>
             <?php endforeach; ?>
-        <?php endif; ?>
-        <?php if ($footer !== '') : ?>
-            <div class="dropdown-divider"></div>
-            <div class="ws-switcher-footer"><?= $footer ?></div>
         <?php endif; ?>
     </div>
 </div>

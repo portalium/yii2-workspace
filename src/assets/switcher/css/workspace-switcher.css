@@ -186,10 +186,6 @@
   border-color: var(--ws-border);
 }
 
-.ws-switcher-footer {
-  padding: 8px 10px 10px;
-}
-
 /* collapsed side menu (desktop): only the tile */
 @media (min-width: 769px) {
   #sidebar.active .ws-switcher-card {
@@ -246,22 +242,4 @@
   body:has(#sidebar:not(.active) .ws-switcher) .workspace-pill {
     display: none !important;
   }
-}
-
-/* a figure at the bottom of the menu (e.g. credits left) */
-.ws-switcher-stat {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.ws-switcher-stat-label {
-  color: var(--ws-muted);
-}
-
-.ws-switcher-stat-value {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: #14632b;
 }
