@@ -8,6 +8,7 @@ use portalium\base\Event;
 use portalium\site\models\Setting;
 use portalium\user\models\User;
 use portalium\workspace\models\Workspace;
+use portalium\workspace\models\WorkspaceRoleModule;
 use portalium\workspace\models\WorkspaceUser;
 use portalium\workspace\Module;
 use Yii;
@@ -35,6 +36,7 @@ class TriggerActions extends BaseObject
         foreach ($workspaceUserRoles as $workspaceUserRole) {
             $workspaceUserRole->delete();
         }
+        WorkspaceRoleModule::deleteAll(['role' => $roleName]);
     }
 
     public function onRoleUpdateBefore($event)
@@ -53,6 +55,7 @@ class TriggerActions extends BaseObject
             $workspaceUserRole->role = $roleName;
             $workspaceUserRole->save();
         }
+        WorkspaceRoleModule::updateAll(['role' => $roleName], ['role' => $oldRoleName]);
     }
 
     public function onSettingUpdateAfter($event)
@@ -91,9 +94,45 @@ class TriggerActions extends BaseObject
                 }
             }
 
+            $this->dropUnavailableWorkspaceRoleModules($deletedRoles);
+
             Event::trigger(Yii::$app->getModules(), Module::EVENT_ROLE_UPDATE_AFTER, new Event(['payload' => [
                 'deletedRoles' => $deletedRoles
             ]]));
+        }
+    }
+
+    /**
+     * Module roles taken out of workspace::available_roles leave every workspace role; holders are re-synced.
+     *
+     * @param array<int,array{module:string,role:string}> $deletedRoles
+     */
+    private function dropUnavailableWorkspaceRoleModules(array $deletedRoles): void
+    {
+        if ($deletedRoles === []) {
+            return;
+        }
+        $condition = ['or'];
+        foreach ($deletedRoles as $deleted) {
+            $condition[] = ['id_module' => $deleted['module'], 'role' => $deleted['role']];
+        }
+        $roleIds = WorkspaceRoleModule::find()->select('id_workspace_role')->distinct()->where($condition)->column();
+        if ($roleIds === []) {
+            return;
+        }
+        $service = new WorkspaceRoleService();
+        $transaction = WorkspaceRoleModule::getDb()->beginTransaction();
+        try {
+            WorkspaceRoleModule::deleteAll($condition);
+            foreach ($roleIds as $idRole) {
+                foreach ($service->holders((int) $idRole) as [$idWorkspace, $idUser]) {
+                    $service->sync($idWorkspace, $idUser);
+                }
+            }
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            $transaction->rollBack();
+            throw $e;
         }
     }
 

@@ -87,6 +87,7 @@ class Module extends \portalium\base\Module
     ];
     public static $tablePrefix = 'workspace_';
     public static $name = 'Workspace';
+    public static $icon = 'briefcase';
     public static function moduleInit()
     {
         self::registerTranslation('workspace', '@portalium/workspace/messages', [
@@ -118,6 +119,17 @@ class Module extends \portalium\base\Module
             ],
         ];
         return $menuItems;
+    }
+
+    /**
+     * A 403 page offers "ask for access" (AccessRequestController::actionError); other errors render as before.
+     */
+    public function portaliumBootstrap(\yii\base\Application $app)
+    {
+        if ($app instanceof \yii\web\Application && $app->has('errorHandler')
+            && $app->errorHandler->errorAction === 'site/home/error') {
+            $app->errorHandler->errorAction = 'workspace/access-request/error';
+        }
     }
 
     public function registerComponents()

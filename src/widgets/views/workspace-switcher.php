@@ -10,10 +10,13 @@ use portalium\workspace\widgets\WorkspaceSwitcher;
 /* @var $active array|null null when the active workspace is not in the list */
 /* @var $links array[] */
 
+// under the title on the card: whose workspace it is (member count when the owner is unknown)
 $meta = function (array $entry) {
-    $members = Module::t('{n, plural, =1{# member} other{# members}}', ['n' => $entry['members']]);
+    $text = $entry['owner'] !== null
+        ? $entry['owner']
+        : Module::t('{n, plural, =1{# member} other{# members}}', ['n' => $entry['members']]);
 
-    return $entry['badge'] ? $entry['badge'] . ' · ' . $members : $members;
+    return $entry['badge'] ? $entry['badge'] . ' · ' . $text : $text;
 };
 $tile = function (array $entry, string $class = '') {
     return Html::tag('span', Html::encode($entry['initials']), [
@@ -47,6 +50,10 @@ $check = '<svg class="ws-switcher-check" width="16" height="16" viewBox="0 0 24 
                 <?php
                 $inner = $tile($entry)
                     . Html::tag('span', Html::encode($entry['title']), ['class' => 'ws-switcher-name'])
+                    . ($entry['owner'] !== null ? Html::tag('span', Html::encode($entry['owner']), [
+                        'class' => 'ws-switcher-owner',
+                        'title' => Module::t('Owner') . ': ' . $entry['owner'],
+                    ]) : '')
                     . ($entry['badge'] ? Html::tag('span', Html::encode($entry['badge']), ['class' => 'ws-switcher-badge']) : '');
                 if ($entry['active']) {
                     echo Html::tag('span', $inner . $check, ['class' => 'dropdown-item ws-switcher-item active', 'aria-current' => 'true']);

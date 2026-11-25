@@ -155,6 +155,16 @@
   text-overflow: ellipsis;
 }
 
+.ws-switcher-owner {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--ws-muted);
+}
+
 .ws-switcher-badge {
   flex: 0 0 auto;
   padding: 1px 5px;

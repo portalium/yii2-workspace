@@ -8,6 +8,7 @@ use yii\web\YiiAsset;
 use portalium\workspace\Module;
 use portalium\workspace\bundles\WorkspaceSwitcherAsset;
 use portalium\workspace\models\Workspace as WorkspaceModel;
+use portalium\user\models\User;
 
 /**
  * Workspace card at the top of the side menu: the active workspace, and a menu to switch to another one,
@@ -63,16 +64,26 @@ class WorkspaceSwitcher extends Widget
     /**
      * The user's (non-virtual) workspaces, each with what the card shows.
      *
-     * @return array[] keys: id_workspace_user, id_workspace, title, initials, color, members, badge, active, model
+     * @return array[] keys: id_workspace_user, id_workspace, title, initials, color, members, badge, owner, active, model
      */
     public function entries(): array
     {
         $memberships = Yii::$app->workspace->getJoinedWorkspaces(WorkspaceModel::IS_VIRTUAL_FALSE);
         $ids = [];
+        $ownerIds = [];
         foreach ($memberships as $membership) {
             $ids[] = $membership->id_workspace;
+            if ($membership->workspace !== null) {
+                $ownerIds[] = $membership->workspace->id_user;
+            }
         }
         $counts = Yii::$app->workspace->getMemberCounts($ids);
+        // owners' usernames in one query, keyed by user id
+        $owners = $ownerIds === [] ? [] : User::find()
+            ->select(['username', 'id_user'])
+            ->where(['id_user' => array_unique($ownerIds)])
+            ->indexBy('id_user')
+            ->column();
         $activeId = (int) Yii::$app->workspace->getId();
         $badges = [];
         if (is_callable($this->badges)) {
@@ -100,6 +111,7 @@ class WorkspaceSwitcher extends Widget
                 'color' => self::color((int) $workspace->id_workspace),
                 'members' => $counts[$workspace->id_workspace] ?? 0,
                 'badge' => $badges[$workspace->id_workspace] ?? null,
+                'owner' => $owners[$workspace->id_user] ?? null,
                 'active' => (int) $workspace->id_workspace === $activeId,
                 'model' => $workspace,
             ];
