@@ -2,6 +2,7 @@
 
 namespace portalium\workspace\components;
 
+use portalium\site\models\Setting;
 use portalium\workspace\models\Workspace;
 use portalium\workspace\models\WorkspaceMemberRole;
 use portalium\workspace\models\WorkspaceRole;
@@ -459,6 +460,72 @@ class WorkspaceRoleService
         if ($status === WorkspaceUser::STATUS_ACTIVE && !WorkspaceUser::findNoGroupBy()->where($where + ['status' => $status])->exists()) {
             WorkspaceUser::updateAll(['status' => WorkspaceUser::STATUS_ACTIVE], $where);
         }
+    }
+
+    /**
+     * Gives the owner of a workspace the admin role (`<module>::workspace::admin_role`) of every workspace module.
+     * Existing rows are kept and only missing ones are written, so calling it again writes nothing. New rows follow
+     * the owner's status in the workspace; an owner with no row there gets it active only if no other workspace is.
+     * A row that fails validation is logged and skipped, so the other modules are still written. Not safe against two
+     * concurrent calls for the same owner (no unique key on the table); today it only runs when a workspace is created.
+     *
+     * @return int rows written
+     */
+    public function ensureOwnerRoles(int $idWorkspace, int $idOwner): int
+    {
+        if ($idWorkspace <= 0 || $idOwner <= 0) {
+            return 0;
+        }
+        $rows = WorkspaceUser::findNoGroupBy()
+            ->select(['id_module', 'role', 'status'])
+            ->where(['id_workspace' => $idWorkspace, 'id_user' => $idOwner])
+            ->asArray()
+            ->all();
+        $present = [];
+        $status = null;
+        foreach ($rows as $row) {
+            $present[self::key($row['id_module'], $row['role'])] = true;
+            $status = max((int) $status, (int) $row['status']);
+        }
+        if ($status === null) {
+            $status = WorkspaceUser::findNoGroupBy()
+                ->where(['id_user' => $idOwner, 'status' => WorkspaceUser::STATUS_ACTIVE])
+                ->exists() ? WorkspaceUser::STATUS_INACTIVE : WorkspaceUser::STATUS_ACTIVE;
+        }
+
+        $written = 0;
+        foreach (array_keys(Yii::$app->workspace->getSupportModules()) as $module) {
+            $name = $module . '::workspace::admin_role';
+            if (!Setting::find()->where(['name' => $name])->exists()) {
+                continue;
+            }
+            $role = (string) Yii::$app->setting->getValue($name);
+            if ($role === '' || isset($present[self::key($module, $role)])) {
+                continue;
+            }
+            $row = new WorkspaceUser([
+                'id_workspace' => $idWorkspace,
+                'id_user' => $idOwner,
+                'id_module' => $module,
+                'role' => $role,
+                'status' => $status,
+            ]);
+            if (!$row->save()) {
+                Yii::error(sprintf(
+                    'Owner role not saved: workspace %d, user %d, module %s, role %s: %s',
+                    $idWorkspace,
+                    $idOwner,
+                    $module,
+                    $role,
+                    json_encode($row->getErrors())
+                ), __METHOD__);
+                continue;
+            }
+            $present[self::key($module, $role)] = true;
+            $written++;
+        }
+
+        return $written;
     }
 
     /**
