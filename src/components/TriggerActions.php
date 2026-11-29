@@ -7,7 +7,11 @@ use portalium\user\components\UserDeleteException;
 use portalium\base\Event;
 use portalium\site\models\Setting;
 use portalium\user\models\User;
+use portalium\workspace\models\Invitation;
 use portalium\workspace\models\Workspace;
+use portalium\workspace\models\WorkspaceAccessRequest;
+use portalium\workspace\models\WorkspaceMemberRole;
+use portalium\workspace\models\WorkspacePermission;
 use portalium\workspace\models\WorkspaceRoleModule;
 use portalium\workspace\models\WorkspaceUser;
 use portalium\workspace\Module;
@@ -174,6 +178,39 @@ class TriggerActions extends BaseObject
             $this->assertOnlyOwnerData($workspace, $idUser);
         }
         UserDataHandler::delete(Workspace::class, $idUser);
+    }
+
+    /**
+     * In-app account deletion (the account row is kept): the user leaves every workspace. Workspaces they own stay
+     * as they are; one that still has other members must be handed over first, otherwise nobody could manage it,
+     * and for the same reason its open invitations are deleted.
+     */
+    public function onUserAnonymizeBefore($event)
+    {
+        $idUser = (int) $event->payload['id'];
+
+        $ownWorkspaces = [];
+        foreach (Workspace::find()->where(['id_user' => $idUser])->all() as $workspace) {
+            $ownWorkspaces[] = (int) $workspace->id_workspace;
+            $otherMember = WorkspaceUser::find()
+                ->where(['id_workspace' => $workspace->id_workspace])
+                ->andWhere(['<>', 'id_user', $idUser])
+                ->exists();
+            if ($otherMember) {
+                throw new UserDeleteException(Module::t('Workspace {workspace} has other members; hand it over or remove them before deleting your account.', [
+                    'workspace' => $workspace->title ?: $workspace->name,
+                ]));
+            }
+        }
+
+        // an invitation accepted later would add a member to a workspace nobody owns any more
+        if ($ownWorkspaces !== []) {
+            Invitation::deleteAll(['id_workspace' => $ownWorkspaces]);
+        }
+        UserDataHandler::delete(WorkspaceUser::class, $idUser);
+        UserDataHandler::delete(WorkspaceMemberRole::class, $idUser);
+        UserDataHandler::delete(WorkspacePermission::class, $idUser);
+        UserDataHandler::delete(WorkspaceAccessRequest::class, $idUser);
     }
 
     /**

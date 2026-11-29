@@ -68,6 +68,8 @@ return [
     'Invitation Url' => 'Davet bağlantısı',
     'Invitations' => 'Davetler',
     'Invitation' => 'Davet',
+    'Workspace {workspace} has other members; hand it over or remove them before deleting your account.'
+    => '{workspace} çalışma alanının başka üyeleri var; hesabınızı silmeden önce alanı devredin ya da üyeleri çıkarın.',
     'Workspace {workspace} has other members; it cannot be deleted with this user.'
     => '{workspace} çalışma alanının başka üyeleri var; bu kullanıcıyla birlikte silinemez.',
     'Workspace {workspace} contains records of other users in {table}; it cannot be deleted with this user.'
