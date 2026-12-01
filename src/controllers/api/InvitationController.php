@@ -12,6 +12,7 @@ use portalium\workspace\Module;
 use portalium\user\Module as UserModule;
 use portalium\user\models\User as UserModel;
 use portalium\workspace\components\InvitationAcceptance;
+use portalium\workspace\components\InvitationEvents;
 use portalium\workspace\components\WorkspaceRoleService;
 use yii\base\UserException;
 use portalium\rest\ActiveController as RestActiveController;
@@ -104,9 +105,11 @@ class InvitationController extends RestActiveController
                 }
                 ])
                 ->asArray();
+                InvitationEvents::extendListQuery($dataProvider->query, InvitationEvents::SCOPE_WORKSPACE, (int) $idWorkspace);
             } elseif (!Yii::$app->user->can('workspaceApiInvitationView')) {
                 $ownWorkspaceIds = Workspace::find()->select('id_workspace')->where(['id_user' => Yii::$app->user->id])->column();
                 $dataProvider->query->andWhere(['id_workspace' => $ownWorkspaceIds]);
+                InvitationEvents::extendListQuery($dataProvider->query, InvitationEvents::SCOPE_OWN);
             }
             else // if no workspace is given, return invitations sent to the current user
             {
@@ -135,12 +138,16 @@ class InvitationController extends RestActiveController
 
                     $memberCounts = Yii::$app->workspace->getMemberCounts($workspaceIds);
 
-                    $memberCountCase = 'CASE ' . Module::$tablePrefix . 'invitation.id_workspace';
-                    foreach ($memberCounts as $idWorkspace => $memberCount) {
-                        $memberCountCase .= ' WHEN ' . $idWorkspace . ' THEN ' . $memberCount;
+                    // A CASE without any WHEN is a syntax error (no invitation, or workspaces without member rows).
+                    $memberCountCase = '0 AS workspace_member_count';
+                    if ($memberCounts) {
+                        $memberCountCase = 'CASE ' . Module::$tablePrefix . 'invitation.id_workspace';
+                        foreach ($memberCounts as $idWorkspace => $memberCount) {
+                            $memberCountCase .= ' WHEN ' . (int) $idWorkspace . ' THEN ' . (int) $memberCount;
+                        }
+                        $memberCountCase .= ' ELSE 0 END AS workspace_member_count';
                     }
-                    $memberCountCase .= ' ELSE 0 END AS workspace_member_count';
-                    
+
                     $dataProvider->query
                     ->select([Module::$tablePrefix . 'invitation.*',
                     Module::$tablePrefix . 'workspace.name AS workspace_name',
@@ -154,6 +161,7 @@ class InvitationController extends RestActiveController
                         }
                     ])
                     ->asArray();
+                    InvitationEvents::extendListQuery($dataProvider->query, InvitationEvents::SCOPE_INCOMING);
                 }
             }
             $dataProvider->pagination = [
@@ -253,7 +261,7 @@ class InvitationController extends RestActiveController
                 'link' => $this->acceptLink($invitation),
             ], $created);
 
-            return [
+            return InvitationEvents::extendResponse(InvitationEvents::ACTION_CREATE, [
                 'model' => $created[0],
                 'link' => $invitations[0]['link'],
                 'invitations' => $invitations,
@@ -261,7 +269,7 @@ class InvitationController extends RestActiveController
                     'members' => array_values(array_map(static fn (string $email) => $found[$email], $skipped['members'])),
                     'pending' => array_values(array_map(static fn (string $email) => $found[$email], $skipped['pending'])),
                 ],
-            ];
+            ], (int) $model->id_workspace, $created);
         }
 
         throw new BadRequestHttpException(Module::t('Invalid payload provided.'));
@@ -409,10 +417,11 @@ class InvitationController extends RestActiveController
      *
      * No workspace switch happens after accepting via the API (decision 12); the client picks
      * the workspace itself. The response includes the workspace's id and title.
+     * The mobile client sends the token in the query string, other clients in the body.
      */
-    public function actionAccept()
+    public function actionAccept($token = null)
     {
-        $token = Yii::$app->request->getBodyParam('token');
+        $token = is_string($token) && $token !== '' ? $token : Yii::$app->request->getBodyParam('token');
 
         if (empty($token)) {
             throw new BadRequestHttpException(Module::t('Token is required.'));
@@ -435,7 +444,7 @@ class InvitationController extends RestActiveController
 
         $workspace = $outcome['id_workspace'] === null ? null : Workspace::findOne($outcome['id_workspace']);
 
-        return [
+        return InvitationEvents::extendResponse(InvitationEvents::ACTION_ACCEPT, [
             'success' => true,
             'message' => $message,
             'reason' => $outcome['result'],
@@ -443,7 +452,7 @@ class InvitationController extends RestActiveController
             'title' => $workspace === null ? null : $workspace->displayTitle(),
             'partial_errors' => $outcome['result'] === InvitationAcceptance::PARTIAL,
             'switched' => $outcome['switched'],
-        ];
+        ], $outcome['id_workspace'] === null ? null : (int) $outcome['id_workspace'], array_filter([Invitation::findOne(['invitation_token' => (string) $token])]));
     }
 
     /**
@@ -472,10 +481,14 @@ class InvitationController extends RestActiveController
                 Yii::$app->workspace->can('workspace', 'workspaceApiInvitationUpdate') || Yii::$app->user->can('workspaceApiInvitationUpdate')))) {
                 throw new ForbiddenHttpException(Module::t('You are not allowed to update this invitation.'));
             }
-            $user_email = UserModel::findByUsername($username)->getEmail();
+            // Same lookup as emailsOf(): invitations go to users of any status, and an unknown name is a 404, not a 500.
+            $invitee = UserModel::findOne(['username' => (string) $username]);
+            if ($invitee === null) {
+                throw new NotFoundHttpException(Module::t('User not found.'));
+            }
 
             $invitationRoles = InvitationRole::find()->where(['id_invitation' => $invitation->id_invitation,
-            'email' => $user_email])->all();
+            'email' => $invitee->email])->all();
         } else {
             // for cancelling the current user's incoming invitation
             $invitationRoles = InvitationRole::find()->where(['id_invitation' => $invitation->id_invitation,
