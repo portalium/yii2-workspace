@@ -106,7 +106,9 @@ class InvitationController extends RestActiveController
                 ])
                 ->asArray();
                 InvitationEvents::extendListQuery($dataProvider->query, InvitationEvents::SCOPE_WORKSPACE, (int) $idWorkspace);
-            } elseif (!Yii::$app->user->can('workspaceApiInvitationView')) {
+            } elseif (!Yii::$app->user->can('workspaceApiInvitationView') && !Yii::$app->user->can('workspaceApiInvitationIncoming')) {
+                // Without global View, only workspaceApiInvitationIncoming opens the "sent to me" list below; it grants
+                // nothing in the id_workspace branch or in checkAccess. Others see their own workspaces' invitations.
                 $ownWorkspaceIds = Workspace::find()->select('id_workspace')->where(['id_user' => Yii::$app->user->id])->column();
                 $dataProvider->query->andWhere(['id_workspace' => $ownWorkspaceIds]);
                 InvitationEvents::extendListQuery($dataProvider->query, InvitationEvents::SCOPE_OWN);
