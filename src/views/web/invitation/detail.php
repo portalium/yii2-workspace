@@ -15,11 +15,31 @@ $this->params['breadcrumbs'][] = ['label' => Module::t('Workspaces'), 'url' => [
 $this->params['breadcrumbs'][] = ['label' => $model->workspace->displayTitle(), 'url' => ['/workspace/default/view', 'id' => $model->id_workspace]];
 $this->params['breadcrumbs'][] = ['label' => Module::t('Invitations'), 'url' => ['index', 'id' => $model->id_workspace]];
 $this->params['breadcrumbs'][] = $this->title;
+
+$headerActions = [];
+if (!$model->isAccepted()) {
+    $can = static fn (string $permission) => Yii::$app->user->can($permission, ['id_module' => 'workspace', 'model' => $model->workspace]);
+    if ($can('workspaceWebDefaultResendInvitation')) {
+        $headerActions[] = Html::a('', ['resend', 'id' => $model->id_invitation], [
+            'class' => 'btn btn-success fa fa-paper-plane',
+            'title' => Module::t('Resend invitation'),
+            'data' => ['method' => 'post', 'confirm' => Module::t('Send this invitation again?')],
+        ]);
+    }
+    if ($can('workspaceWebDefaultDeleteInvitation')) {
+        $headerActions[] = Html::a('', ['delete', 'id' => $model->id_invitation], [
+            'class' => 'btn btn-danger fa fa-trash',
+            'title' => Module::t('Delete invitation'),
+            'data' => ['method' => 'post', 'confirm' => Module::t('Are you sure you want to delete this invitation?')],
+        ]);
+    }
+}
 ?>
 <div class="workspace-view">
         <?php Panel::begin([
             'title' => Html::encode($this->title),
             'actions' => [
+                'header' => $headerActions,
             ]
         ]) ?>
 

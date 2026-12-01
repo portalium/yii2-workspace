@@ -30,7 +30,20 @@
         if (body && typeof body.message === 'string' && body.message !== '') {
             return body.message;
         }
-        return errorBox().attr('data-default-message') || '';
+        return errorPageMessage(xhr) || errorBox().attr('data-default-message') || '';
+    }
+
+    /**
+     * A refusal thrown before the action switched to JSON comes back as the HTML error page. It is parsed with
+     * DOMParser, so its scripts never run, and only the text of its message is used.
+     */
+    function errorPageMessage(xhr) {
+        if (!xhr || typeof xhr.responseText !== 'string' || xhr.responseText === '' || typeof window.DOMParser !== 'function') {
+            return '';
+        }
+        var page = new window.DOMParser().parseFromString(xhr.responseText, 'text/html');
+        var alert = page.querySelector('.site-error .alert-danger');
+        return alert ? alert.textContent.trim() : '';
     }
 
     function showError(xhr) {
