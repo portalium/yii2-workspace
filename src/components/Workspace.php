@@ -12,6 +12,34 @@ use portalium\workspace\Module;
 
 class Workspace extends Component
 {
+    /**
+     * Raised by the RBAC manager when its items or hierarchy change; drops the permission lists kept below.
+     */
+    public const EVENT_RBAC_CHANGED = 'rbacChanged';
+
+    /**
+     * Per-request memo of getId(), keyed by user, workspace header and session value. Every menu item asks for the
+     * active workspace and its permissions several times; without these, a single page ran ~2,000 queries.
+     */
+    private $idMemo = [];
+
+    /** Permission names a role grants through the RBAC hierarchy (own and child roles), keyed by role name. */
+    private $rolePermissionMemo = [];
+
+    private $rbacListenerAttached = false;
+
+    /** Outcome of the last can() for the forbidden page; see lastDenial(). */
+    private $lastDenial = null;
+
+    /**
+     * Drops everything memoized in this request. Called when workspace memberships or the RBAC hierarchy change.
+     */
+    public function flushCache()
+    {
+        $this->idMemo = [];
+        $this->rolePermissionMemo = [];
+    }
+
     public function checkOwner($id_workspace)
     {
         $activeWorkspaceId = Yii::$app->workspace->id;
@@ -88,6 +116,40 @@ class Workspace extends Component
 
     public function getId()
     {
+        $key = $this->idMemoKey();
+        if ($key !== null && array_key_exists($key, $this->idMemo)) {
+            return $this->idMemo[$key];
+        }
+        $id = $this->resolveId();
+        // resolveId() may have written the session value the key reads, so the key is taken again
+        $key = $this->idMemoKey();
+        if ($key !== null) {
+            $this->idMemo[$key] = $id;
+        }
+
+        return $id;
+    }
+
+    /**
+     * Memo key for getId(): the inputs it depends on. Null (no memo) outside a web request with a session.
+     */
+    private function idMemoKey()
+    {
+        if (!Yii::$app->request instanceof \yii\web\Request || !Yii::$app->has('session')) {
+            return null;
+        }
+
+        $header = (string) Yii::$app->request->getHeaders()->get(self::WORKSPACE_HEADER);
+        if ($header !== '') {
+            // header requests (API, MCP) may run without a session; reading it here would open one
+            return Yii::$app->user->id . '|h|' . $header;
+        }
+
+        return Yii::$app->user->id . '|s|' . Yii::$app->session->get('active_workspace_id', '');
+    }
+
+    private function resolveId()
+    {
         $headerWorkspaceId = $this->getIdFromHeader();
         if ($headerWorkspaceId !== null) {
             return $headerWorkspaceId;
@@ -154,51 +216,119 @@ class Workspace extends Component
         return true;
     }
 
+    /**
+     * What the last can() call says about a forbidden page:
+     * - [module, permission]: it failed for want of a module role (deployment/default/index checks the device module);
+     * - false: it failed because the record belongs to another workspace, so no role of this workspace would help;
+     * - null: it passed, or no call was made.
+     *
+     * @return array{0:string,1:string}|false|null
+     */
+    public function lastDenial()
+    {
+        return $this->lastDenial;
+    }
+
     public function can($module, $permission, $params = [])
     {
-        $workspaceRoles = WorkspaceUser::find()
-            ->where(['id_workspace' => Yii::$app->workspace->id, 'id_user' => Yii::$app->user->id, 'id_module' => $module])->groupBy('role')->all();
-        if (!$workspaceRoles) {
+        // A model key that holds no record (findOne() returned null) is a denial, not "no model given": the tenant
+        // check must not be skipped for a record that does not exist (pentest 2026-11-12, card x8TdPvav).
+        if (
+            array_key_exists('model', $params)
+            && (!is_object($params['model']) || $params['model']->id_workspace != Yii::$app->workspace->id)
+        ) {
+            $this->lastDenial = false;
             return false;
         }
 
-        if (isset($params['model']) && $params['model']->id_workspace != Yii::$app->workspace->id) {
+        $this->lastDenial = [(string) $module, (string) $permission];
+        $idWorkspace = Yii::$app->workspace->id;
+        $roleNames = $this->roleNames($idWorkspace, Yii::$app->user->id, $module);
+        if (!$roleNames) {
             return false;
         }
 
-        foreach ($workspaceRoles as $workspaceRole) {
-            $auth = Yii::$app->authManager;
-            $role = $auth->getRole($workspaceRole->role);
-            if (!$role) {
+        $workspacePermissions = null;
+        foreach ($roleNames as $roleName) {
+            $granted = $this->rolePermissions($roleName);
+            if ($granted === null) {
                 continue;
             }
-
-            $permissions = $auth->getPermissionsByRole($role->name);
-
-            $workspacePermissions = $workspaceRole->workspace->permissions;
-
-            if (!empty($workspacePermissions)) {
-                foreach ($workspacePermissions as $workspacePermission) {
-                    $permissionModel = $auth->getPermission($workspacePermission);
-                    if ($permissionModel) {
-                        $permissions[$permissionModel->name] = $permissionModel;
-                    }
-                }
-            }
-            if (isset($permissions[$permission])) {
+            if (isset($granted[$permission])) {
+                $this->lastDenial = null;
                 return true;
             }
-
-            $childRoles = $auth->getChildRoles($role->name);
-            foreach ($childRoles as $childRole) {
-                $permissions = $auth->getPermissionsByRole($childRole->name);
-                if (isset($permissions[$permission])) {
-                    return true;
-                }
+            // extra permissions given to the workspace itself; not memoized, they change without an event
+            if ($workspacePermissions === null) {
+                $workspacePermissions = $this->workspacePermissions($idWorkspace);
+            }
+            if (isset($workspacePermissions[$permission])) {
+                $this->lastDenial = null;
+                return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Distinct role names the user holds in the module of the workspace. Read on every call, not memoized:
+     * memberships are also written with plain SQL (TriggerActions::copyMemberships), which raises no event.
+     */
+    private function roleNames($idWorkspace, $idUser, $module)
+    {
+        return WorkspaceUser::find()
+            ->select('role')
+            ->where(['id_workspace' => $idWorkspace, 'id_user' => $idUser, 'id_module' => $module])
+            ->groupBy('role')
+            ->column();
+    }
+
+    /**
+     * Permission names granted by the role and its child roles, as name => true; null when the role does not exist.
+     */
+    private function rolePermissions($roleName)
+    {
+        if (array_key_exists($roleName, $this->rolePermissionMemo)) {
+            return $this->rolePermissionMemo[$roleName];
+        }
+        $auth = Yii::$app->authManager;
+        if (!$this->rbacListenerAttached) {
+            $auth->on(self::EVENT_RBAC_CHANGED, function () {
+                $this->rolePermissionMemo = [];
+            });
+            $this->rbacListenerAttached = true;
+        }
+        if (!$auth->getRole($roleName)) {
+            return $this->rolePermissionMemo[$roleName] = null;
+        }
+        $granted = [];
+        foreach (array_keys($auth->getPermissionsByRole($roleName)) as $name) {
+            $granted[$name] = true;
+        }
+        foreach ($auth->getChildRoles($roleName) as $childRole) {
+            foreach (array_keys($auth->getPermissionsByRole($childRole->name)) as $name) {
+                $granted[$name] = true;
+            }
+        }
+
+        return $this->rolePermissionMemo[$roleName] = $granted;
+    }
+
+    /**
+     * Extra permissions given to the workspace that exist in RBAC, as name => true.
+     */
+    private function workspacePermissions($idWorkspace)
+    {
+        $workspace = WorkspaceModel::findOne($idWorkspace);
+        $granted = [];
+        foreach ($workspace ? $workspace->permissions : [] as $name) {
+            if (Yii::$app->authManager->getPermission($name)) {
+                $granted[$name] = true;
+            }
+        }
+
+        return $granted;
     }
 
     public function isAvailableRole($module, $role)
@@ -317,6 +447,7 @@ class Workspace extends Component
         if ($workspaceUser) {
             $workspaceUser->status = WorkspaceUser::STATUS_ACTIVE;
             $workspaceUser->save();
+            $this->flushCache();
             return true;
         }
         return false;

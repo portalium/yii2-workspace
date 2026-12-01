@@ -78,13 +78,13 @@ $this->params['breadcrumbs'][] = $this->title;
                 'urlCreator' => function ($action, $model, $key, $index, $column) use ($ws) {
                     return Url::toRoute([$action, 'id' => $ws($model)->id_workspace]);
                 },
-                'template' => '{view} {update} {delete} {assign} {invitation}',
+                'template' => '{view} {update} {delete} {members} {invitation}',
                 'buttons' => [
-                    'assign' => function ($url, $model) use ($ws) {
+                    'members' => function ($url, $model) use ($ws) {
                         return Html::a(
-                            Html::tag('i', '', ['class' => 'fa fa-user text-warning']),
-                            ['/workspace/assignment/assignment', 'id' => $ws($model)->id_workspace],
-                            ['title' => Module::t('Assign'), 'class' => 'btn btn-warning btn-xs', 'style' => 'padding: 2px 9px 2px 9px; display: inline-block;']
+                            Html::tag('i', '', ['class' => 'fa fa-users']),
+                            ['/workspace/member/index', 'id' => $ws($model)->id_workspace],
+                            ['title' => Module::t('Members'), 'class' => 'btn btn-primary btn-xs', 'style' => 'padding: 2px 9px 2px 9px; display: inline-block;']
                         );
                     },
                     'invitation' => function ($url, $model) use ($ws) {

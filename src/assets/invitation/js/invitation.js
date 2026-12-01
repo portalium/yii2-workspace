@@ -27,9 +27,11 @@
             indicator = document.createElement('span');
             indicator.className = BUSY_CLASS;
             indicator.setAttribute('aria-hidden', 'true');
-            var dots = document.createElement('span');
-            dots.className = 'ws-invitation-dot-typing';
-            indicator.appendChild(dots);
+            for (var i = 0; i < 3; i++) {
+                var dot = document.createElement('span');
+                dot.className = 'ws-invitation-dot';
+                indicator.appendChild(dot);
+            }
             button.appendChild(indicator);
         }
     }

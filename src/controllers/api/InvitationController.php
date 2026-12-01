@@ -12,6 +12,8 @@ use portalium\workspace\Module;
 use portalium\user\Module as UserModule;
 use portalium\user\models\User as UserModel;
 use portalium\workspace\components\InvitationAcceptance;
+use portalium\workspace\components\WorkspaceRoleService;
+use yii\base\UserException;
 use portalium\rest\ActiveController as RestActiveController;
 use yii\web\ForbiddenHttpException;
 use yii\web\NotFoundHttpException;
@@ -24,6 +26,30 @@ use yii\web\ServerErrorHttpException;
 class InvitationController extends RestActiveController
 {
     public $modelClass = Invitation::class;
+    /**
+     * The index query returns raw rows (asArray), which skips Invitation::fields(); the signing secret is removed
+     * from every serialized row here so no response carries it (pentest 2026-11-12, card L4gKP06E).
+     */
+    protected function serializeData($data)
+    {
+        return self::withoutSecrets(parent::serializeData($data));
+    }
+
+    public static function withoutSecrets($value)
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        unset($value[Invitation::SIGNUP_SECRET]);
+        foreach ($value as $key => $item) {
+            if (is_array($item)) {
+                $value[$key] = self::withoutSecrets($item);
+            }
+        }
+
+        return $value;
+    }
+
     public function actions()
     {
         $actions = parent::actions();
@@ -149,7 +175,10 @@ class InvitationController extends RestActiveController
      *   - id_workspace (int, required)
      *   - date_expire (string, required)
      *   - usernames (array, required)
-     *   - modules (array, required) e.g., {"printer": {"admin","user"}}
+     *   - modules (array) e.g., {"printer": {"admin","user"}}
+     *   - workspace_roles (int[]) workspace role ids; their module roles are invited and, once accepted, the member is
+     *     linked to the roles. At least one of modules / workspace_roles is required; a module may not get two
+     *     different roles from them (422).
      *
      * Her kullanıcıya kendi bağlantısı olan ayrı bir davet açılır. Cevap: ilk davet `model` ve `link`
      * (eski istemciler için), hepsi `invitations` içinde (id_invitation, email, link).
@@ -183,9 +212,23 @@ class InvitationController extends RestActiveController
                 $model->date_expire = date('Y-m-d H:i:s', strtotime(InvitationForm::DEFAULT_EXPIRY));
             }
             $modules = $request->post('modules', []);
-            if(empty($modules)) {
+            $workspaceRoleIds = array_values(array_unique(array_filter(array_map(
+                'intval',
+                array_filter((array) $request->post('workspace_roles', []), 'is_scalar')
+            ))));
+            if (empty($modules) && $workspaceRoleIds === []) {
                 throw new UnprocessableEntityHttpException(Module::t('Modules list cannot be empty.'));
             }
+            $extra = [];
+            foreach ($this->rolePairs((array) $modules) as [$module, $role]) {
+                $extra[$module] ??= $role;
+            }
+            try {
+                $merged = (new WorkspaceRoleService())->invitationModuleRoles((int) $model->id_workspace, $workspaceRoleIds, $extra);
+            } catch (UserException $e) {
+                throw new UnprocessableEntityHttpException($e->getMessage());
+            }
+            $modules = array_map(static fn (string $role) => [$role], $merged);
             $usernames = $request->post('usernames', []);
             if (empty($usernames))
             {
@@ -198,6 +241,9 @@ class InvitationController extends RestActiveController
             $created = $this->inviteUsers((int) $model->id_workspace, array_keys($recipients), (array) $modules, (string) $model->date_expire);
             if ($created === []) {
                 throw new UnprocessableEntityHttpException($this->nothingCreatedMessage($skipped, $recipients === []));
+            }
+            foreach ($created as $invitation) {
+                (new WorkspaceRoleService())->attachToInvitation((int) $invitation->id_invitation, $workspaceRoleIds);
             }
             $this->sendMails($created);
 

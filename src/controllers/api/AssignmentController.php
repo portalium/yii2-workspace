@@ -2,6 +2,7 @@
 
 namespace portalium\workspace\controllers\api;
 
+use portalium\workspace\components\WorkspaceRoleService;
 use Yii;
 use yii\helpers\ArrayHelper;
 use yii\data\ArrayDataProvider;
@@ -176,6 +177,7 @@ class AssignmentController extends RestActiveController
                 $workspaceUser->status = WorkspaceUser::STATUS_INACTIVE;
             }
             $workspaceUser->role = $model->role;
+            $workspaceUser->managed = 0;
             if (!$workspaceUser->save()) {
                 throw new UnprocessableEntityHttpException(
                     json_encode(
@@ -234,6 +236,7 @@ class AssignmentController extends RestActiveController
                 continue;
             }
             if (WorkspaceUser::find()->where(['id_workspace' => $id_workspace, 'id_user' => $workspaceUser->id_user, 'id_module' => $id_module, 'role' => $role])->count() < 1) {
+                $workspaceUser->managed = 0;
                 if (!$workspaceUser->save()) {
                     throw new UnprocessableEntityHttpException(
                         json_encode(
@@ -301,6 +304,7 @@ class AssignmentController extends RestActiveController
 
         $deletebleWorkspaceUsers = [];
         $errors = [];
+        $roleService = new WorkspaceRoleService();
         $checkWorkspacesDataProvider = WorkspaceUser::find()
             ->groupBy(Module::$tablePrefix . 'workspace_user.id_workspace_user')
             ->andWhere([Module::$tablePrefix . 'workspace_user.id_workspace' => $id_workspace])
@@ -311,6 +315,12 @@ class AssignmentController extends RestActiveController
             }));
             if (isset($workspaceAdminRoles[$workspaceUser->id_module]) && $workspaceUser->role == $workspaceAdminRoles[$workspaceUser->id_module] && $count < 2 && $workspaceUser->workspace->id_user == $workspaceUser->id_user) {
                 $errors[] = sprintf(Module::t('You can not remove user %s from workspace %s because he is an administrator.'), $workspaceUser->user->username, $workspaceUser->workspace->name);
+            } elseif ((int) $workspaceUser->managed === 1 && $roleService->isGivenByRole((int) $id_workspace, (int) $workspaceUser->id_user, $workspaceUser->id_module, $workspaceUser->role)) {
+                $errors[] = Module::t('{user}: {module} · {role} comes from a workspace role. Change it on the Members page.', [
+                    'user' => $workspaceUser->user->username ?? $workspaceUser->id_user,
+                    'module' => $workspaceUser->id_module,
+                    'role' => $workspaceUser->role,
+                ]);
             } else {
                 $deletebleWorkspaceUsers[] = $workspaceUser->id_workspace_user;
             }

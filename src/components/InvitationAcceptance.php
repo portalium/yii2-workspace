@@ -29,6 +29,9 @@ use Yii;
  */
 class InvitationAcceptance
 {
+    /** @var string|null why another module refused the member row (shown instead of the generic failure) */
+    private $refusal;
+
     public const READY = 'ready';
     public const NOT_FOUND = 'not_found';
     public const SHARED_LINK = 'shared_link';
@@ -89,7 +92,12 @@ class InvitationAcceptance
             $status = $switch || !$this->hasActiveWorkspaceOtherThan($user, $idWorkspace)
                 ? WorkspaceUser::STATUS_ACTIVE
                 : WorkspaceUser::STATUS_INACTIVE;
+            $roles = new WorkspaceRoleService();
+            $before = $roles->rowKeys($idWorkspace, (int) $user->id_user);
             $outcome = $this->acceptRoles($check['pending'], $user, $idWorkspace, $status);
+            if (self::isAccepted($outcome['result'])) {
+                $roles->adoptInvitation((int) $check['invitation']->id_invitation, $idWorkspace, (int) $user->id_user, $before);
+            }
             $transaction->commit();
         } catch (\Throwable $e) {
             $transaction->rollBack();
@@ -227,7 +235,9 @@ class InvitationAcceptance
         }
 
         if ($accepted === 0) {
-            return $this->outcome($failed > 0 ? self::FAILED : self::ROLE_UNAVAILABLE, $idWorkspace);
+            $outcome = $this->outcome($failed > 0 ? self::FAILED : self::ROLE_UNAVAILABLE, $idWorkspace);
+            $outcome['reason'] = $this->refusal;
+            return $outcome;
         }
         $result = ($unavailable + $failed) > 0 ? self::PARTIAL : self::ACCEPTED;
 
@@ -258,6 +268,8 @@ class InvitationAcceptance
             $member->status = $status;
             $this->beforeWrite($role, $member);
             if (!$this->markAccepted($role) || !$member->save()) {
+                // another module may refuse the member with a reason (e.g. the plan's member limit)
+                $this->refusal = $member->getFirstError('id_workspace') ?: $this->refusal;
                 $transaction->rollBack();
                 Yii::error(['invitation_role' => $role->id_invitation_role, 'errors' => $member->getErrors()], __METHOD__);
                 return false;
@@ -345,7 +357,9 @@ class InvitationAcceptance
             case self::ROLE_UNAVAILABLE:
                 return Module::t('The roles in this invitation are no longer available. Ask the person who invited you for a new invitation.');
             case self::FAILED:
-                return Module::t('The invitation could not be accepted. Please try again.');
+                return !empty($outcome['reason'])
+                    ? (string) $outcome['reason']
+                    : Module::t('The invitation could not be accepted. Please try again.');
             case self::CHANGED:
                 return Module::t('The invitation was changed after you opened this page. Check the current roles below and click «Join» again.');
             default:

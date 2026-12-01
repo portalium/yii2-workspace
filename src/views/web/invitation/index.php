@@ -14,6 +14,8 @@ use portalium\workspace\bundles\InvitationAsset;
 
 /** @var yii\web\View $this */
 /** @var portalium\workspace\models\Workspace $model */
+/** @var portalium\workspace\models\WorkspaceRole[] $workspaceRoles */
+/** @var int[] $selectedWorkspaceRoles */
 /** @var string[] $notices kapatılana kadar duran uyarılar (atlanan / e-postası gönderilemeyen adresler) */
 
 $this->title = Module::t('Invitations');
@@ -54,7 +56,16 @@ InvitationAsset::register($this);
             'title' => Module::t('Send Invitation'),
             'footer' => Html::submitButton(Module::t('Send'), ['class' => 'btn btn-success', 'id' => 'send-invitation-form'])
         ]);
-        echo $this->render('_invitation', ['model' => $invitationModel, 'form' => $formInvitation, 'moduleArray' => $moduleArray, 'dynamicModuleModel' => $dynamicModuleModel, 'availableRoles' => $availableRoles]);
+        echo $this->render('_invitation', [
+            'model' => $invitationModel,
+            'form' => $formInvitation,
+            'moduleArray' => $moduleArray,
+            'dynamicModuleModel' => $dynamicModuleModel,
+            'availableRoles' => $availableRoles,
+            'workspaceRoles' => $workspaceRoles,
+            'selectedWorkspaceRoles' => $selectedWorkspaceRoles,
+            'workspaceId' => $model->id_workspace,
+        ]);
         Modal::end();
         ActiveForm::end();
 
@@ -131,7 +142,7 @@ InvitationAsset::register($this);
                         $status = $invitation->addressStatus();
                         if ($status === Invitation::STATUS_ACCEPTED) {
                             return $canManageMembers
-                                ? Html::a(Html::encode(Module::t('Members and roles')), ['/workspace/assignment/assignment', 'id' => $workspaceId])
+                                ? Html::a(Html::encode(Module::t('Members')), ['/workspace/member/index', 'id' => $workspaceId], ['class' => 'btn btn-primary btn-sm'])
                                 : '';
                         }
                         if ($status !== Invitation::STATUS_PENDING) {

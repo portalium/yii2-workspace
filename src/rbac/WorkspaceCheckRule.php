@@ -70,7 +70,7 @@ class WorkspaceCheckRule extends Rule
         {
             return true;
         }
-        if(Yii::$app->workspace->can('workspace',$permission) && $activeWorkspaceId == $model->id)
+        if(Yii::$app->workspace->can('workspace',$permission) && (int) $activeWorkspaceId === (int) $model->id_workspace)
         {
             return true;
         }

@@ -2,10 +2,10 @@
 
 namespace portalium\workspace\models;
 
-use portalium\site\models\Setting;
 use Yii;
 use portalium\workspace\Module;
 use portalium\workspace\models\WorkspaceUser;
+use portalium\workspace\components\WorkspaceRoleService;
 use portalium\base\Event;
 use portalium\user\models\User;
 
@@ -183,8 +183,7 @@ class Workspace extends \yii\db\ActiveRecord
     /**
      * Handles actions after a workspace is saved.
      *
-     * If a new workspace is created, it assigns users to support modules based on their roles.
-     * Sets user status to active or inactive depending on the active workspace ID.
+     * A new workspace gives its owner the admin role of every workspace module (WorkspaceRoleService::ensureOwnerRoles).
      *
      * @param bool $insert Indicates if the model is newly created.
      * @param array $changedAttributes The old values of the modified attributes.
@@ -192,28 +191,8 @@ class Workspace extends \yii\db\ActiveRecord
     public function afterSave($insert, $changedAttributes)
     {
         if ($insert) {
-            $supportModules = Yii::$app->workspace->getSupportModules();
-            $ownerId = $this->id_user ?: Yii::$app->user->id;
-            $ownerHasActiveWorkspace = WorkspaceUser::findNoGroupBy()
-                ->where(['id_user' => $ownerId, 'status' => WorkspaceUser::STATUS_ACTIVE])
-                ->exists();
-            foreach ($supportModules as $key => $module) {
-                $workspaceUser = new WorkspaceUser();
-                $workspaceUser->id_workspace = $this->id_workspace;
-                $workspaceUser->id_user = $ownerId;
-                if (!Setting::find()->where(['name' => $key . '::workspace::admin_role'])->exists()) {
-                    continue;
-                }
-                $workspaceUser->role = Yii::$app->setting->getValue($key . '::workspace::admin_role');
-                $workspaceUser->id_module = $key;
-                if ($ownerHasActiveWorkspace) {
-                    $workspaceUser->status = WorkspaceUser::STATUS_INACTIVE;
-                } else {
-                    $workspaceUser->status = WorkspaceUser::STATUS_ACTIVE;
-                }
-                if (!$workspaceUser->save()) {
-                }
-            }
+            $ownerId = (int) ($this->id_user ?: Yii::$app->user->id);
+            (new WorkspaceRoleService())->ensureOwnerRoles((int) $this->id_workspace, $ownerId);
         }
         parent::afterSave($insert, $changedAttributes);
     }

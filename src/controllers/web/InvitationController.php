@@ -2,6 +2,9 @@
 
 namespace portalium\workspace\controllers\web;
 
+use portalium\workspace\components\WorkspaceRoleService;
+use portalium\workspace\models\WorkspaceRole;
+use yii\base\UserException;
 use Yii;
 use yii\base\DynamicModel;
 use yii\filters\VerbFilter;
@@ -96,6 +99,8 @@ class InvitationController extends WebController
         }
         return $this->render('index', [
             'model' => $this->findWorkspace($id),
+            'workspaceRoles' => WorkspaceRole::findUsableIn((int) $id)->with('modules')->all(),
+            'selectedWorkspaceRoles' => array_map('intval', (array) ($draft['workspace_roles'] ?? [])),
             'invitationModel' => $invitationModel,
             'invitationDataProvider' => $invitationDataProvider,
             'moduleArray' => $moduleArray,
@@ -130,9 +135,16 @@ class InvitationController extends WebController
             $this->keepDraft($id, $model);
             return $this->redirect(['index', 'id' => $id]);
         }
-        $roles = $this->selectedRoles();
+        $workspaceRoleIds = $this->postedWorkspaceRoles();
+        try {
+            $roles = (new WorkspaceRoleService())->invitationModuleRoles((int) $id, $workspaceRoleIds, $this->selectedRoles());
+        } catch (UserException $e) {
+            Yii::$app->session->addFlash('error', $e->getMessage());
+            $this->keepDraft($id, $model);
+            return $this->redirect(['index', 'id' => $id]);
+        }
         if ($roles === []) {
-            Yii::$app->session->addFlash('error', Module::t('Select a role for at least one module.'));
+            Yii::$app->session->addFlash('error', Module::t('Choose a workspace role or a role for at least one module.'));
             $this->keepDraft($id, $model);
             return $this->redirect(['index', 'id' => $id]);
         }
@@ -150,6 +162,9 @@ class InvitationController extends WebController
                 $transaction->rollBack();
                 Yii::$app->session->addFlash('error', Module::t('Invitation not sent.'));
                 return $this->redirect(['index', 'id' => $id]);
+            }
+            foreach ($created as $invitation) {
+                (new WorkspaceRoleService())->attachToInvitation((int) $invitation->id_invitation, $workspaceRoleIds);
             }
             $transaction->commit();
         } catch (\Throwable $e) {
@@ -220,6 +235,7 @@ class InvitationController extends WebController
             'emails' => implode(', ', (array) $model->emails),
             'date_expire' => is_string($model->date_expire) ? $model->date_expire : '',
             'roles' => $this->postedRoles(),
+            'workspace_roles' => $this->postedWorkspaceRoles(),
             'errors' => $model->getErrors(),
         ]);
     }
@@ -238,6 +254,18 @@ class InvitationController extends WebController
             }
         }
         return $roles;
+    }
+
+    /**
+     * Workspace role ids ticked in the invitation form.
+     *
+     * @return int[]
+     */
+    private function postedWorkspaceRoles(): array
+    {
+        $ids = array_filter((array) Yii::$app->request->post('workspace_roles', []), 'is_scalar');
+
+        return array_values(array_unique(array_filter(array_map('intval', $ids))));
     }
 
     /**

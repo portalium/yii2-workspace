@@ -2,6 +2,7 @@
 
 namespace portalium\workspace\controllers\web;
 
+use portalium\workspace\components\WorkspaceRoleService;
 use portalium\workspace\models\AssignmentForm;
 use Yii;
 use yii\filters\VerbFilter;
@@ -49,60 +50,16 @@ class AssignmentController extends WebController
      * @param int $id_workspace The ID of the workspace for which users are to be assigned.
      * @return string The rendered view for user assignment.
      */
+    /**
+     * The old "members and roles" screen; module roles are now given on the members page.
+     */
     public function actionAssignment($id)
     {
         if (!\Yii::$app->user->can('workspaceWebDefaultAssignment', ['id_module' => 'workspace', 'model' => $this->findModel($id)])) {
             throw new \yii\web\ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
         }
-        if (!Yii::$app->workspace->checkSupportRoles()) {
-            Yii::$app->session->setFlash('error', Module::t('Please set default role for workspace module.'));
-            return $this->redirect(['/workspace/default/index']);
-        }
-        $workspace = $this->findModel($id);
 
-        $assignedUsers = WorkspaceUser::find()
-            ->select([UserModule::$tablePrefix . 'user.id_user', Module::$tablePrefix . 'workspace_user.id_workspace_user', 'username', Module::$tablePrefix . 'workspace_user.role', Module::$tablePrefix . 'workspace_user.id_module'])
-            ->leftJoin(UserModule::$tablePrefix . 'user', UserModule::$tablePrefix . 'user.id_user = ' . Module::$tablePrefix . 'workspace_user.id_user')
-            ->groupBy(Module::$tablePrefix . 'workspace_user.id_workspace_user')
-            ->andWhere([Module::$tablePrefix . 'workspace_user.id_workspace' => $id])
-            ->asArray()
-            ->all();
-
-        $assignedUsers = array_map(function ($user) {
-            $user['username'] = $user['username'] . ' (' . $user['role'] . (isset($user['id_module']) ? ' / ' . $user['id_module'] : '') . ')';
-            return $user;
-        }, $assignedUsers);
-
-        $modules = Yii::$app->workspace->getSupportModules();
-        $moduleArray = [];
-        foreach ($modules as $key => $value) {
-            $moduleArray[$key] = isset(Yii::$app->getModule($key)::$name) ? Yii::$app->getModule($key)::$name : $key;
-        }
-        $dynamicModuleModel = new DynamicModel();
-        $availableRoles = Yii::$app->setting->getValue('workspace::available_roles');
-        $dynamicModuleModel->defineAttribute('_labels');
-        $dynamicModuleModel->addRule(['_labels'], 'safe');
-        $dynamicModuleModel->_labels = [];
-        $labels = [];
-        foreach ($modules as $key => $value) {
-            if (!isset($availableRoles[$key])) {
-                continue;
-            }
-
-            $dynamicModuleModel->defineAttribute($key);
-            $dynamicModuleModel->addRule($key, 'in', ['range' => $availableRoles[$key]]);
-            $labels[$key] = isset(Yii::$app->getModule($key)::$name) ? Yii::$app->getModule($key)::$name : $key;
-        }
-        $dynamicModuleModel->_labels = $labels;
-        return $this->render('assignment', [
-            'model' => $workspace,
-            'users' => $this->assignableUsers($id),
-            'canAddAnyUser' => $this->canAddAnyUser(),
-            'assignedUsers' => ArrayHelper::map($assignedUsers, 'id_workspace_user', 'username'),
-            'moduleArray' => $moduleArray,
-            'dynamicModuleModel' => $dynamicModuleModel,
-            'availableRoles' => $availableRoles,
-        ]);
+        return $this->redirect(['/workspace/member/index', 'id' => $id]);
     }
 
 
@@ -158,6 +115,7 @@ class AssignmentController extends WebController
                 $workspaceUser->status = WorkspaceUser::STATUS_INACTIVE;
             }
             $workspaceUser->role = $model->role;
+            $workspaceUser->managed = 0;
             $workspaceUser->save();
         }
 
@@ -198,8 +156,8 @@ class AssignmentController extends WebController
                 continue;
             }
             if (WorkspaceUser::find()->where(['id_workspace' => $id_workspace, 'id_user' => $workspaceUser->id_user, 'id_module' => $id_module, 'role' => $role])->count() < 1) {
+                $workspaceUser->managed = 0;
                 $workspaceUser->save();
-            } else {
             }
         }
 
@@ -242,6 +200,7 @@ class AssignmentController extends WebController
             }
         }
         $deletebleWorkspaceUsers = [];
+        $roleService = new WorkspaceRoleService();
         $checkWorkspacesDataProvider = WorkspaceUser::find()
             ->groupBy(Module::$tablePrefix . 'workspace_user.id_workspace_user')
             ->andWhere([Module::$tablePrefix . 'workspace_user.id_workspace' => $id_workspace])
@@ -252,6 +211,12 @@ class AssignmentController extends WebController
             }));
             if (isset($workspaceAdminRoles[$workspaceUser->id_module]) && $workspaceUser->role == $workspaceAdminRoles[$workspaceUser->id_module] && $count < 2 && $workspaceUser->workspace->id_user == $workspaceUser->id_user) {
                 Yii::$app->session->addFlash('error', sprintf(Module::t('You can not remove user %s from workspace %s because he is an administrator.'), $workspaceUser->user->username, $workspaceUser->workspace->name));
+            } elseif ((int) $workspaceUser->managed === 1 && $roleService->isGivenByRole((int) $id_workspace, (int) $workspaceUser->id_user, $workspaceUser->id_module, $workspaceUser->role)) {
+                Yii::$app->session->addFlash('error', Module::t('{user}: {module} · {role} comes from a workspace role. Change it on the Members page.', [
+                    'user' => $workspaceUser->user->username ?? $workspaceUser->id_user,
+                    'module' => $workspaceUser->id_module,
+                    'role' => $workspaceUser->role,
+                ]));
             } else {
                 $deletebleWorkspaceUsers[] = $workspaceUser->id_workspace_user;
                 unset($checkWorkspacesDataProvider[array_search($workspaceUser, $workspaceUsers)]);

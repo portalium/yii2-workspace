@@ -119,6 +119,44 @@ class WorkspaceUser extends \yii\db\ActiveRecord
         return false;
     }
 
+    public function afterSave($insert, $changedAttributes)
+    {
+        parent::afterSave($insert, $changedAttributes);
+        self::flushWorkspaceCache();
+    }
+
+    public function afterDelete()
+    {
+        parent::afterDelete();
+        self::flushWorkspaceCache();
+    }
+
+    public static function updateAll($attributes, $condition = '', $params = [])
+    {
+        $rows = parent::updateAll($attributes, $condition, $params);
+        self::flushWorkspaceCache();
+
+        return $rows;
+    }
+
+    public static function deleteAll($condition = null, $params = [])
+    {
+        $rows = parent::deleteAll($condition, $params);
+        self::flushWorkspaceCache();
+
+        return $rows;
+    }
+
+    /**
+     * Memberships changed: the workspace component must not answer from what it memoized earlier in the request.
+     */
+    private static function flushWorkspaceCache()
+    {
+        if (Yii::$app->has('workspace', true) && method_exists(Yii::$app->workspace, 'flushCache')) {
+            Yii::$app->workspace->flushCache();
+        }
+    }
+
     /**
      * Önceden her sorguya gizli groupBy('id_workspace') ekleniyordu; bu, aynı çalışma alanındaki
      * satırları sessizce yutuyordu. Çalışma alanı başına tek satır isteyen sorgu groupBy'ı açıkça verir.
