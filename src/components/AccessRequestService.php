@@ -35,15 +35,45 @@ class AccessRequestService
         }
         [$module, $controller] = $parts;
         $action = $parts[2] ?? 'index';
-        $permission = $module . 'Web' . Inflector::id2camel($controller) . Inflector::id2camel($action);
 
+        return $this->levelFor($module, $module . 'Web' . Inflector::id2camel($controller) . Inflector::id2camel($action));
+    }
+
+    /**
+     * The level for a forbidden page, from Workspace::lastDenial(): the module and exact permission the failed
+     * workspace check asked for; nothing when the record belongs to another workspace (false); the guess from the
+     * route when no workspace check failed (null).
+     *
+     * @param array{0:string,1:string}|false|null $denial
+     * @return array{0:string,1:string}|null
+     */
+    public function levelForDenial(string $route, $denial): ?array
+    {
+        if ($denial === false) {
+            return null;
+        }
+        if (is_array($denial) && isset($denial[0], $denial[1])) {
+            return $this->levelFor((string) $denial[0], (string) $denial[1], false);
+        }
+
+        return $this->requiredLevel($route);
+    }
+
+    /**
+     * The lowest workspace level of the module that grants the permission; a guess from the route also accepts its
+     * Own variant, an exact permission from a failed check does not (can() looks for the exact name).
+     *
+     * @return array{0:string,1:string}|null
+     */
+    public function levelFor(string $module, string $permission, bool $withOwn = true): ?array
+    {
         $auth = Yii::$app->authManager;
         foreach (self::LEVELS as $level) {
             if ($auth->getRole($level) === null) {
                 return null;
             }
             $permissions = $auth->getPermissionsByRole($level);
-            if (isset($permissions[$permission]) || isset($permissions[$permission . 'Own'])) {
+            if (isset($permissions[$permission]) || ($withOwn && isset($permissions[$permission . 'Own']))) {
                 return Yii::$app->workspace->isAvailableRole($module, $level) ? [$module, $level] : null;
             }
         }
@@ -66,6 +96,14 @@ class AccessRequestService
         }
 
         return false;
+    }
+
+    /**
+     * True when the user owns the workspace; an owner's request would only reach themself.
+     */
+    public function isOwner(int $idWorkspace, int $idUser): bool
+    {
+        return (int) Workspace::find()->select('id_user')->where(['id_workspace' => $idWorkspace])->scalar() === $idUser;
     }
 
     /**
@@ -95,17 +133,18 @@ class AccessRequestService
     }
 
     /**
-     * Records a request for the level the route needs and tells the workspace owner. The module and level are
-     * worked out here from the route, never taken from the client.
+     * Records a request for the level the page needs and tells the workspace owner. The module and level are
+     * worked out here from the failed workspace check (or the route), never taken from the client. The owner cannot
+     * ask: the request would go to themself.
      *
      * @throws UserException
      */
-    public function create(int $idWorkspace, int $idUser, string $route): WorkspaceAccessRequest
+    public function create(int $idWorkspace, int $idUser, string $route, $denial = null): WorkspaceAccessRequest
     {
-        if (!$this->canRequest($idWorkspace, $idUser)) {
+        if (!$this->canRequest($idWorkspace, $idUser) || $this->isOwner($idWorkspace, $idUser)) {
             throw new UserException(Module::t('You cannot ask for access in this workspace.'));
         }
-        $level = $this->requiredLevel($route);
+        $level = $this->levelForDenial($route, $denial);
         if ($level === null) {
             throw new UserException(Module::t('This page cannot be opened by a workspace role.'));
         }

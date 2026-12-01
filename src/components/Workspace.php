@@ -28,6 +28,9 @@ class Workspace extends Component
 
     private $rbacListenerAttached = false;
 
+    /** Outcome of the last can() for the forbidden page; see lastDenial(). */
+    private $lastDenial = null;
+
     /**
      * Drops everything memoized in this request. Called when workspace memberships or the RBAC hierarchy change.
      */
@@ -213,18 +216,35 @@ class Workspace extends Component
         return true;
     }
 
+    /**
+     * What the last can() call says about a forbidden page:
+     * - [module, permission]: it failed for want of a module role (deployment/default/index checks the device module);
+     * - false: it failed because the record belongs to another workspace, so no role of this workspace would help;
+     * - null: it passed, or no call was made.
+     *
+     * @return array{0:string,1:string}|false|null
+     */
+    public function lastDenial()
+    {
+        return $this->lastDenial;
+    }
+
     public function can($module, $permission, $params = [])
     {
-        $idWorkspace = Yii::$app->workspace->id;
-        $roleNames = $this->roleNames($idWorkspace, Yii::$app->user->id, $module);
-        if (!$roleNames) {
+        // A model key that holds no record (findOne() returned null) is a denial, not "no model given": the tenant
+        // check must not be skipped for a record that does not exist (pentest 2026-11-12, card x8TdPvav).
+        if (
+            array_key_exists('model', $params)
+            && (!is_object($params['model']) || $params['model']->id_workspace != Yii::$app->workspace->id)
+        ) {
+            $this->lastDenial = false;
             return false;
         }
 
-        // A model key that holds no record (findOne() returned null) is a denial, not "no model given": the tenant
-        // check must not be skipped for a record that does not exist (pentest 2026-11-12, card x8TdPvav).
-        if (array_key_exists('model', $params)
-            && (!is_object($params['model']) || $params['model']->id_workspace != Yii::$app->workspace->id)) {
+        $this->lastDenial = [(string) $module, (string) $permission];
+        $idWorkspace = Yii::$app->workspace->id;
+        $roleNames = $this->roleNames($idWorkspace, Yii::$app->user->id, $module);
+        if (!$roleNames) {
             return false;
         }
 
@@ -235,6 +255,7 @@ class Workspace extends Component
                 continue;
             }
             if (isset($granted[$permission])) {
+                $this->lastDenial = null;
                 return true;
             }
             // extra permissions given to the workspace itself; not memoized, they change without an event
@@ -242,6 +263,7 @@ class Workspace extends Component
                 $workspacePermissions = $this->workspacePermissions($idWorkspace);
             }
             if (isset($workspacePermissions[$permission])) {
+                $this->lastDenial = null;
                 return true;
             }
         }

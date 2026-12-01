@@ -22,6 +22,8 @@ class AccessRequestController extends WebController
 {
     private const SESSION_ROUTE = 'workspaceAccessRequestRoute';
 
+    private const SESSION_DENIAL = 'workspaceAccessRequestDenial';
+
     public function behaviors()
     {
         $behaviors = parent::behaviors();
@@ -43,9 +45,11 @@ class AccessRequestController extends WebController
         $params = ['message' => $exception->getMessage(), 'name' => $exception instanceof \yii\base\Exception ? $exception->getName() : 'Error'];
         $route = (string) Yii::$app->requestedRoute;
         $offer = null;
+        $denial = null;
         if ($exception instanceof ForbiddenHttpException && !Yii::$app->user->isGuest && Yii::$app->has('workspace') && Yii::$app->workspace->id) {
             try {
-                $offer = $this->offer((int) Yii::$app->workspace->id, (int) Yii::$app->user->id, $route);
+                $denial = Yii::$app->workspace->lastDenial();
+                $offer = $this->offer((int) Yii::$app->workspace->id, (int) Yii::$app->user->id, $route, $denial);
             } catch (\Throwable $e) {
                 Yii::warning('Access request offer failed: ' . $e->getMessage(), __METHOD__);
                 $offer = null;
@@ -56,6 +60,7 @@ class AccessRequestController extends WebController
         }
 
         Yii::$app->session->set(self::SESSION_ROUTE, $route);
+        Yii::$app->session->set(self::SESSION_DENIAL, $denial);
 
         return $this->render('error', $params + $offer);
     }
@@ -64,8 +69,9 @@ class AccessRequestController extends WebController
     {
         $idWorkspace = (int) Yii::$app->workspace->id;
         $route = (string) Yii::$app->session->remove(self::SESSION_ROUTE);
+        $denial = Yii::$app->session->remove(self::SESSION_DENIAL);
         try {
-            (new AccessRequestService())->create($idWorkspace, (int) Yii::$app->user->id, $route);
+            (new AccessRequestService())->create($idWorkspace, (int) Yii::$app->user->id, $route, is_array($denial) || $denial === false ? $denial : null);
             Yii::$app->session->addFlash('success', Module::t('Your request was sent to the workspace owner.'));
         } catch (UserException $e) {
             Yii::$app->session->addFlash('error', $e->getMessage());
@@ -117,13 +123,13 @@ class AccessRequestController extends WebController
     /**
      * What the forbidden page can offer: ['module' => label, 'role' => level, 'pending' => bool], or null.
      */
-    private function offer(int $idWorkspace, int $idUser, string $route): ?array
+    private function offer(int $idWorkspace, int $idUser, string $route, $denial): ?array
     {
         $service = new AccessRequestService();
-        if (!$service->canRequest($idWorkspace, $idUser)) {
+        if (!$service->canRequest($idWorkspace, $idUser) || $service->isOwner($idWorkspace, $idUser)) {
             return null;
         }
-        $level = $service->requiredLevel($route);
+        $level = $service->levelForDenial($route, $denial);
         if ($level === null || $service->holds($idWorkspace, $idUser, $level[0], $level[1])) {
             return null;
         }

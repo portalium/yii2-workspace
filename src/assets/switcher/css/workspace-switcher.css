@@ -51,7 +51,7 @@
 }
 
 .ws-switcher-meta {
-  font-size: 12px;
+  font-size: var(--nv-text-sm, 12px);
   color: var(--ws-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -73,7 +73,7 @@
   align-items: center;
   justify-content: center;
   color: #ffffff;
-  font-size: 13px;
+  font-size: var(--nv-text-base, 13px);
   font-weight: 700;
   letter-spacing: .02em;
 }
@@ -83,7 +83,7 @@
   width: 26px;
   height: 26px;
   border-radius: 7px;
-  font-size: 11px;
+  font-size: var(--nv-text-xs, 11px);
 }
 
 .ws-tile-0 { background: #1f7a37; }
@@ -113,12 +113,12 @@
   border: 1px solid var(--ws-border);
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(20, 40, 25, 0.14);
-  font-size: 13px;
+  font-size: var(--nv-text-base, 13px);
 }
 
 .ws-switcher-heading {
   padding: 8px 10px 4px;
-  font-size: 11px;
+  font-size: var(--nv-text-xs, 11px);
   font-weight: 600;
   letter-spacing: .06em;
   text-transform: uppercase;
@@ -161,7 +161,7 @@
   max-width: 45%;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 11px;
+  font-size: var(--nv-text-xs, 11px);
   color: var(--ws-muted);
 }
 
@@ -170,7 +170,7 @@
   padding: 1px 5px;
   border: 1px solid var(--ws-border);
   border-radius: 4px;
-  font-size: 10px;
+  font-size: var(--nv-text-xs, 11px);
   font-weight: 600;
   letter-spacing: .04em;
   text-transform: uppercase;
@@ -224,7 +224,7 @@
   border: 1px solid #e2e6e0;
   border-radius: 16px;
   color: #2b332d;
-  font-size: 12px;
+  font-size: var(--nv-text-sm, 12px);
 }
 
 #navbar .workspace-pill .workspace-pill-link:hover,
@@ -237,7 +237,7 @@
   width: 20px;
   height: 20px;
   border-radius: 5px;
-  font-size: 9px;
+  font-size: var(--nv-text-xs, 11px);
 }
 
 .workspace-pill-name {
