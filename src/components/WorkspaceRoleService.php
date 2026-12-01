@@ -253,7 +253,9 @@ class WorkspaceRoleService
                         }
                     } elseif ($row->role === $role && !$kept) {
                         $row->managed = 0;
-                        $row->save(false);
+                        if (!$row->save(false)) {
+                            throw new UserException($row->refusalMessage() ?? Module::t('The member could not be saved.'));
+                        }
                         $kept = true;
                     }
                 }
@@ -267,7 +269,7 @@ class WorkspaceRoleService
                     ]);
                     $row->managed = 0;
                     if (!$row->save(false)) {
-                        throw new UserException($row->getFirstError('id_workspace') ?: Module::t('The member could not be saved.'));
+                        throw new UserException($row->refusalMessage() ?? Module::t('The member could not be saved.'));
                     }
                 }
             }
@@ -286,7 +288,7 @@ class WorkspaceRoleService
 
     /**
      * Takes away every module role a member holds by hand, so their access comes from their workspace roles only.
-     * Only workspace level roles (ws-*) are taken; roles outside the levels (e.g. subscription) stay, and the owner keeps
+     * Only workspace level roles (ws-*) are taken; roles outside the levels (other modules' own roles) stay, and the owner keeps
      * the workspace admin role of each module. A member without a workspace role is refused, since
      * that would take them out of the workspace (Remove does that).
      *
@@ -400,8 +402,8 @@ class WorkspaceRoleService
     /**
      * Makes the managed module roles of a member equal to the union of their workspace roles.
      * Rows with managed = 0 are left alone; a wanted module role that already exists as such a row is not duplicated.
-     * Rows are written and deleted through the model, so its listeners run: the audit log, and the plan's member limit,
-     * which refuses a new member with a UserException (the caller's transaction is rolled back).
+     * Rows are written and deleted through the model, so its listeners run (the audit log, and any module that refuses
+     * a new member); a refused row throws a UserException with its reason (the caller's transaction is rolled back).
      *
      * A user with no row left in the workspace was removed by another path (old assignment screen, API, another
      * module). Unless $join is set (an explicit add), their role links are dropped instead of writing rows back,
@@ -447,7 +449,7 @@ class WorkspaceRoleService
             ]);
             $row->managed = 1;
             if (!$row->save(false)) {
-                throw new UserException($row->getFirstError('id_workspace') ?: Module::t('The member could not be saved.'));
+                throw new UserException($row->refusalMessage() ?? Module::t('The member could not be saved.'));
             }
         }
         if ($stale !== []) {

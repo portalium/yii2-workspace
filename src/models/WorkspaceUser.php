@@ -204,6 +204,22 @@ class WorkspaceUser extends \yii\db\ActiveRecord
     }
 
     /**
+     * Why the last save() was refused: the id_workspace error first (where listeners put a reason about the
+     * workspace), otherwise the first error of any attribute; null when there is none (a listener may refuse a row
+     * by setting isValid = false without adding an error).
+     */
+    public function refusalMessage(): ?string
+    {
+        $message = $this->getFirstError('id_workspace');
+        if ($message === null || $message === '') {
+            $errors = $this->getFirstErrors();
+            $message = $errors === [] ? null : (string) reset($errors);
+        }
+
+        return $message === '' ? null : $message;
+    }
+
+    /**
      * The user leaves a workspace on their own: every module role and workspace role they hold there is removed
      * (WorkspaceRoleService::removeMember). Their pending access requests there are dropped too, so approving one
      * later cannot bring them back. The owner cannot leave: nobody else could manage the workspace afterwards.

@@ -161,7 +161,7 @@ class AssignmentController extends RestActiveController
             );
         }
 
-        // All or nothing: one refused user (validation, a module's member limit) must not leave the ones before it assigned.
+        // All or nothing: one refused user (validation, or a listener of the model) must not leave the ones before it assigned.
         $transaction = WorkspaceUser::getDb()->beginTransaction();
         try {
             foreach ($model->selected_values as $user) {
@@ -233,29 +233,40 @@ class AssignmentController extends RestActiveController
         }
 
         $errors = [];
-        foreach ($ids as $id) {
-            $workspaceUser = WorkspaceUser::find()->where(['id_workspace_user' => $id, 'id_workspace' => $id_workspace])->one();
-            if (!$workspaceUser) {
-                $errors[] = Module::t('couldnt find this assignment in this workspace: ' . $id);
-                continue;
-            }
-            $workspaceUser->role = $role;
-            $workspaceUser->id_module = $id_module;
-            if (!Yii::$app->workspace->isAvailableRole($workspaceUser->id_module, $workspaceUser->role)) {
-                $errors[] = Module::t('Role is not available for this module: ' . $role);
-                continue;
-            }
-            if (WorkspaceUser::find()->where(['id_workspace' => $id_workspace, 'id_user' => $workspaceUser->id_user, 'id_module' => $id_module, 'role' => $role])->count() < 1) {
-                $workspaceUser->managed = 0;
-                if (!$workspaceUser->save()) {
-                    throw new UnprocessableEntityHttpException(
-                        json_encode(
-                            $workspaceUser->getErrors(),
-                            JSON_UNESCAPED_UNICODE
-                        )
-                    );
+        // A refused save rolls back the rows changed before it; ids that are skipped (not found, role not available)
+        // are reported after the others were saved, as before.
+        $transaction = WorkspaceUser::getDb()->beginTransaction();
+        try {
+            foreach ($ids as $id) {
+                $workspaceUser = WorkspaceUser::find()->where(['id_workspace_user' => $id, 'id_workspace' => $id_workspace])->one();
+                if (!$workspaceUser) {
+                    $errors[] = Module::t('couldnt find this assignment in this workspace: ' . $id);
+                    continue;
+                }
+                $workspaceUser->role = $role;
+                $workspaceUser->id_module = $id_module;
+                if (!Yii::$app->workspace->isAvailableRole($workspaceUser->id_module, $workspaceUser->role)) {
+                    $errors[] = Module::t('Role is not available for this module: ' . $role);
+                    continue;
+                }
+                if (WorkspaceUser::find()->where(['id_workspace' => $id_workspace, 'id_user' => $workspaceUser->id_user, 'id_module' => $id_module, 'role' => $role])->count() < 1) {
+                    $workspaceUser->managed = 0;
+                    if (!$workspaceUser->save()) {
+                        throw new UnprocessableEntityHttpException(
+                            json_encode(
+                                $workspaceUser->getErrors(),
+                                JSON_UNESCAPED_UNICODE
+                            )
+                        );
+                    }
                 }
             }
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            if ($transaction->isActive) {
+                $transaction->rollBack();
+            }
+            throw $e;
         }
 
         if (!empty($errors)) {

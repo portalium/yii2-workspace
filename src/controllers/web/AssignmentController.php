@@ -10,6 +10,7 @@ use yii\helpers\ArrayHelper;
 use portalium\workspace\Module;
 use portalium\user\models\User;
 use yii\web\NotFoundHttpException;
+use yii\web\UnprocessableEntityHttpException;
 use portalium\user\Module as UserModule;
 use portalium\workspace\models\Workspace;
 use portalium\workspace\models\WorkspaceUser;
@@ -103,22 +104,25 @@ class AssignmentController extends WebController
 
         $workspaceUsers = WorkspaceUser::find()->where(['id_workspace' => $id_workspace, 'id_user' => $model->selected_values, 'id_module' => $model->id_module, 'role' => $model->role])->all();
 
-        foreach ($model->selected_values as $user) {
-            $workspaceUser = array_filter($workspaceUsers, function ($workspaceUser) use ($user) {
-                return $workspaceUser->id_user == $user;
-            });
-            $workspaceUser = array_shift($workspaceUser);
-            if (!$workspaceUser) {
-                $workspaceUser = new WorkspaceUser();
-                $workspaceUser->id_workspace = $id_workspace;
-                $workspaceUser->id_user = $user;
-                $workspaceUser->id_module = $model->id_module;
-                $workspaceUser->status = WorkspaceUser::STATUS_INACTIVE;
+        // All or nothing: a row refused by validation or by a listener of the model rolls back the whole request.
+        $this->saveAll(function () use ($model, $workspaceUsers, $id_workspace) {
+            foreach ($model->selected_values as $user) {
+                $workspaceUser = array_filter($workspaceUsers, function ($workspaceUser) use ($user) {
+                    return $workspaceUser->id_user == $user;
+                });
+                $workspaceUser = array_shift($workspaceUser);
+                if (!$workspaceUser) {
+                    $workspaceUser = new WorkspaceUser();
+                    $workspaceUser->id_workspace = $id_workspace;
+                    $workspaceUser->id_user = $user;
+                    $workspaceUser->id_module = $model->id_module;
+                    $workspaceUser->status = WorkspaceUser::STATUS_INACTIVE;
+                }
+                $workspaceUser->role = $model->role;
+                $workspaceUser->managed = 0;
+                $this->saveOrFail($workspaceUser, Module::t('The member could not be added.'));
             }
-            $workspaceUser->role = $model->role;
-            $workspaceUser->managed = 0;
-            $workspaceUser->save();
-        }
+        });
 
         Yii::$app->session->addFlash('success', Module::t('The role was given to the selected members.'));
 
@@ -149,18 +153,20 @@ class AssignmentController extends WebController
 
         $workspaceUsers = WorkspaceUser::findNoGroupBy()->where(['id_workspace_user' => $workspaceUsers, 'id_workspace' => $id_workspace])->all();
 
-        foreach ($workspaceUsers as $workspaceUser) {
-            $workspaceUser->role = $role;
-            $workspaceUser->id_module = $id_module;
-            if (!Yii::$app->workspace->isAvailableRole($workspaceUser->id_module, $workspaceUser->role)) {
-                Yii::$app->session->addFlash('error', Module::t('Role is not available for this module.'));
-                continue;
+        $this->saveAll(function () use ($workspaceUsers, $role, $id_module, $id_workspace) {
+            foreach ($workspaceUsers as $workspaceUser) {
+                $workspaceUser->role = $role;
+                $workspaceUser->id_module = $id_module;
+                if (!Yii::$app->workspace->isAvailableRole($workspaceUser->id_module, $workspaceUser->role)) {
+                    Yii::$app->session->addFlash('error', Module::t('Role is not available for this module.'));
+                    continue;
+                }
+                if (WorkspaceUser::find()->where(['id_workspace' => $id_workspace, 'id_user' => $workspaceUser->id_user, 'id_module' => $id_module, 'role' => $role])->count() < 1) {
+                    $workspaceUser->managed = 0;
+                    $this->saveOrFail($workspaceUser, Module::t('The role could not be changed.'));
+                }
             }
-            if (WorkspaceUser::find()->where(['id_workspace' => $id_workspace, 'id_user' => $workspaceUser->id_user, 'id_module' => $id_module, 'role' => $role])->count() < 1) {
-                $workspaceUser->managed = 0;
-                $workspaceUser->save();
-            }
-        }
+        });
 
         Yii::$app->session->addFlash('success', Module::t('The role was changed.'));
 
@@ -335,6 +341,45 @@ class AssignmentController extends WebController
             }
             return json_encode(['output' => $out, 'selected' => '']);
         }
+    }
+
+    /**
+     * Runs $write in one transaction. A refused row (saveOrFail) rolls everything back and answers 422 with its
+     * message; the page script shows it in the error box, so no flash is added (one message, not two).
+     *
+     * @throws UnprocessableEntityHttpException
+     */
+    private function saveAll(callable $write): void
+    {
+        $transaction = WorkspaceUser::getDb()->beginTransaction();
+        try {
+            $write();
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            if ($transaction->isActive) {
+                $transaction->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Saves the row or throws 422 with the generic message plus the reason the row was refused, if it has one.
+     *
+     * @throws UnprocessableEntityHttpException
+     */
+    private function saveOrFail(WorkspaceUser $workspaceUser, string $message): void
+    {
+        if ($workspaceUser->save()) {
+            return;
+        }
+        $reason = $workspaceUser->refusalMessage();
+        Yii::warning([
+            'id_workspace' => $workspaceUser->id_workspace,
+            'id_user' => $workspaceUser->id_user,
+            'errors' => $workspaceUser->getErrors(),
+        ], __METHOD__);
+        throw new UnprocessableEntityHttpException($reason === null ? $message : $message . ' ' . $reason);
     }
 
     /**

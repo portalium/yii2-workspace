@@ -312,4 +312,6 @@ return [
     'The owner cannot leave their own workspace.' => 'Sahip kendi çalışma alanından ayrılamaz.',
     'Cant get id_workspace' => 'id_workspace alınamadı',
     'Cant get id_workspace_user[]' => 'id_workspace_user[] alınamadı',
+    'The member could not be added.' => 'Üye eklenemedi.',
+    'The role could not be changed.' => 'Rol değiştirilemedi.',
 ];

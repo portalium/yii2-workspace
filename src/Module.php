@@ -15,7 +15,7 @@ class Module extends \portalium\base\Module
 
     /**
      * Fired by the api invitation list (GET /workspace/invitation) after the query has been built, so that another
-     * module can add select columns (for example a plan or a limit of its own) to the rows it returns.
+     * module can add select columns of its own to the rows it returns.
      * Columns only reach the response in the scopes that return raw rows ("incoming" and "workspace"); "own" returns
      * models, which serialize their own fields.
      *
