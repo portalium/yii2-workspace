@@ -4,6 +4,7 @@ namespace portalium\workspace\models;
 
 use Yii;
 use portalium\user\models\User;
+use portalium\workspace\components\WorkspaceRoleService;
 use portalium\workspace\models\Workspace;
 use portalium\workspace\Module;
 
@@ -200,6 +201,44 @@ class WorkspaceUser extends \yii\db\ActiveRecord
             ->column();
 
         return array_values(array_diff($userIds, array_map('intval', $memberIds)));
+    }
+
+    /**
+     * The user leaves a workspace on their own: every module role and workspace role they hold there is removed
+     * (WorkspaceRoleService::removeMember). Their pending access requests there are dropped too, so approving one
+     * later cannot bring them back. The owner cannot leave: nobody else could manage the workspace afterwards.
+     * When it was the user's active workspace, the workspace component falls back to another membership.
+     *
+     * @return int membership rows removed; 0 when the workspace does not exist or the user is not a member
+     * @throws \yii\base\UserException when the user owns the workspace
+     */
+    public static function leave(int $idWorkspace, int $idUser): int
+    {
+        $owner = Workspace::find()->select('id_user')->where(['id_workspace' => $idWorkspace])->scalar();
+        if ($owner === false || $owner === null) {
+            return 0;
+        }
+        if ((int) $owner === $idUser) {
+            throw new \yii\base\UserException(Module::t('The owner cannot leave their own workspace.'));
+        }
+
+        $transaction = self::getDb()->beginTransaction();
+        try {
+            $removed = (new WorkspaceRoleService())->removeMember($idWorkspace, $idUser);
+            if ($removed > 0) {
+                WorkspaceAccessRequest::deleteAll([
+                    'id_workspace' => $idWorkspace,
+                    'id_user' => $idUser,
+                    'status' => WorkspaceAccessRequest::STATUS_PENDING,
+                ]);
+            }
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            $transaction->rollBack();
+            throw $e;
+        }
+
+        return $removed;
     }
 
     /**

@@ -305,4 +305,11 @@ return [
     'Your request for {role} in {module} is waiting for the workspace owner.' => '{module} modülünde {role} isteğiniz çalışma alanı sahibinin onayını bekliyor.',
     'This page needs {role} in {module}.' => 'Bu sayfa {module} modülünde {role} gerektiriyor.',
     'Ask for access' => 'Erişim iste',
+    'Leave workspace' => 'Çalışma alanından ayrıl',
+    'Are you sure you want to leave this workspace?' => 'Bu çalışma alanından ayrılmak istediğinize emin misiniz?',
+    'You left the workspace {name}.' => '{name} çalışma alanından ayrıldınız.',
+    'You are not a member of this workspace.' => 'Bu çalışma alanının üyesi değilsiniz.',
+    'The owner cannot leave their own workspace.' => 'Sahip kendi çalışma alanından ayrılamaz.',
+    'Cant get id_workspace' => 'id_workspace alınamadı',
+    'Cant get id_workspace_user[]' => 'id_workspace_user[] alınamadı',
 ];

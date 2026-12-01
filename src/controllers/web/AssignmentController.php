@@ -34,6 +34,7 @@ class AssignmentController extends WebController
                         'assign-update' => ['POST'],
                         'remove' => ['POST'],
                         'set-workspace' => ['POST'],
+                        'leave' => ['POST'],
                     ],
                 ],
             ]
@@ -263,6 +264,28 @@ class AssignmentController extends WebController
             return $this->redirect(Yii::$app->request->referrer);
         else
             return $this->redirect(['/']);
+    }
+
+    /**
+     * The signed-in user leaves a workspace they belong to but do not own (WorkspaceUser::leave).
+     */
+    public function actionLeave($id)
+    {
+        if (!Yii::$app->user->can('workspaceWebAssignmentLeave')) {
+            throw new \yii\web\ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
+        }
+        $workspace = $this->findModel($id);
+        try {
+            if (WorkspaceUser::leave((int) $workspace->id_workspace, (int) Yii::$app->user->id) > 0) {
+                Yii::$app->session->addFlash('success', Module::t('You left the workspace {name}.', ['name' => $workspace->name]));
+            } else {
+                Yii::$app->session->addFlash('error', Module::t('You are not a member of this workspace.'));
+            }
+        } catch (\yii\base\UserException $e) {
+            Yii::$app->session->addFlash('error', $e->getMessage());
+        }
+
+        return $this->redirect(['/workspace/default/index']);
     }
 
     //get-users
