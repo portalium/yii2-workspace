@@ -12,6 +12,39 @@ class Module extends \portalium\base\Module
 
     const EVENT_WORKSPACE_CREATE_AFTER = 'workspaceCreateAfter';
     const EVENT_WORKSPACE_DELETE_BEFORE = 'workspaceDeleteBefore';
+
+    /**
+     * Fired by the api invitation list (GET /workspace/invitation) after the query has been built, so that another
+     * module can add select columns of its own to the rows it returns.
+     * Columns only reach the response in the scopes that return raw rows ("incoming" and "workspace"); "own" returns
+     * models, which serialize their own fields.
+     *
+     * Payload: [
+     *   'query' => yii\db\ActiveQuery,  // add columns with addSelect(); it is already filtered, do not widen it
+     *   'scope' => 'incoming' | 'workspace' | 'own',  // invitations sent to the user / of one workspace (?id_workspace=)
+     *                                                // / of the workspaces the user owns
+     *   'id_user' => int,                // the signed-in user
+     *   'id_workspace' => int|null,      // set in the "workspace" scope
+     * ]
+     * Without listeners the query is unchanged.
+     */
+    const EVENT_INVITATION_LIST_QUERY = 'invitationListQuery';
+
+    /**
+     * Fired before the api invitation create (POST /workspace/invitation) and accept (POST /workspace/invitation/accept)
+     * endpoints return, so that another module can add fields (for example a member limit warning) to the response.
+     * A listener changes $event->payload['response']; the endpoint returns what is there after the event.
+     *
+     * Payload: [
+     *   'action' => 'create' | 'accept',
+     *   'id_workspace' => int|null,
+     *   'invitations' => Invitation[],  // create: the invitations opened; accept: the accepted invitation, if known
+     *   'id_user' => int,               // the signed-in user (inviter on create, invitee on accept)
+     *   'response' => array,            // the response body; listeners may add keys, should not remove any
+     * ]
+     * Without listeners the response is unchanged.
+     */
+    const EVENT_INVITATION_RESPONSE = 'invitationResponse';
     
     public static $supportWorkspace = true;
     public $apiRules = [
@@ -73,6 +106,7 @@ class Module extends \portalium\base\Module
                 'POST assign_update' => 'assign-update',
                 'POST assignUpdate' => 'assign-update',
                 'POST remove' => 'remove',
+                'POST leave' => 'leave',
                 'GET assigned-users/<id:\d+>' => 'assigned-users',
                 'GET assigned_users/<id:\d+>' => 'assigned-users',
                 'GET assignedUsers/<id:\d+>' => 'assigned-users',

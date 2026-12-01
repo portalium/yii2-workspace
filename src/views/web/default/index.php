@@ -31,6 +31,9 @@ $this->params['breadcrumbs'][] = $this->title;
     $ws = static function ($model) {
         return $model instanceof Workspace ? $model : $model->workspace;
     };
+    // Leaving is about the user's own memberships: offered on index only, never for a workspace they own.
+    $canLeave = $this->context->action->id === 'index' && Yii::$app->user->can('workspaceWebAssignmentLeave');
+    $idUser = (int) Yii::$app->user->id;
     ?>
 
     <?= GridView::widget([
@@ -78,7 +81,12 @@ $this->params['breadcrumbs'][] = $this->title;
                 'urlCreator' => function ($action, $model, $key, $index, $column) use ($ws) {
                     return Url::toRoute([$action, 'id' => $ws($model)->id_workspace]);
                 },
-                'template' => '{view} {update} {delete} {members} {invitation}',
+                'template' => '{view} {update} {delete} {members} {invitation} {leave}',
+                'visibleButtons' => [
+                    'leave' => function ($model) use ($ws, $canLeave, $idUser) {
+                        return $canLeave && (int) $ws($model)->id_user !== $idUser;
+                    },
+                ],
                 'buttons' => [
                     'members' => function ($url, $model) use ($ws) {
                         return Html::a(
@@ -92,6 +100,21 @@ $this->params['breadcrumbs'][] = $this->title;
                             Html::tag('i', '', ['class' => 'fa fa-thin fa-envelope']),
                             ['/workspace/invitation/index', 'id' => $ws($model)->id_workspace],
                             ['title' => Module::t('Invitation'), 'class' => 'btn btn-info btn-xs', 'style' => 'padding: 2px 9px 2px 9px; display: inline-block;']
+                        );
+                    },
+                    'leave' => function ($url, $model) use ($ws) {
+                        return Html::a(
+                            Html::tag('i', '', ['class' => 'fa fa-sign-out']),
+                            ['/workspace/assignment/leave', 'id' => $ws($model)->id_workspace],
+                            [
+                                'title' => Module::t('Leave workspace'),
+                                'class' => 'btn btn-danger btn-xs',
+                                'style' => 'padding: 2px 9px 2px 9px; display: inline-block;',
+                                'data' => [
+                                    'method' => 'post',
+                                    'confirm' => Module::t('Are you sure you want to leave this workspace?'),
+                                ],
+                            ]
                         );
                     },
                 ],

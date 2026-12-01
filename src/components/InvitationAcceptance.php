@@ -268,8 +268,8 @@ class InvitationAcceptance
             $member->status = $status;
             $this->beforeWrite($role, $member);
             if (!$this->markAccepted($role) || !$member->save()) {
-                // another module may refuse the member with a reason (e.g. the plan's member limit)
-                $this->refusal = $member->getFirstError('id_workspace') ?: $this->refusal;
+                // a listener of another module may refuse the member and give its reason on any attribute
+                $this->refusal = $member->refusalMessage() ?? $this->refusal;
                 $transaction->rollBack();
                 Yii::error(['invitation_role' => $role->id_invitation_role, 'errors' => $member->getErrors()], __METHOD__);
                 return false;

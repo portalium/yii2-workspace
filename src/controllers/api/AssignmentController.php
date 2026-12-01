@@ -161,31 +161,41 @@ class AssignmentController extends RestActiveController
             );
         }
 
-        foreach ($model->selected_values as $user) {
-            $workspaceUser = WorkspaceUser::find()->where([
-                'id_workspace' => $model->id,
-                'id_user' => $user,
-                'id_module' => $model->id_module,
-                'role' => $model->role
-            ])->one();
+        // All or nothing: one refused user (validation, or a listener of the model) must not leave the ones before it assigned.
+        $transaction = WorkspaceUser::getDb()->beginTransaction();
+        try {
+            foreach ($model->selected_values as $user) {
+                $workspaceUser = WorkspaceUser::find()->where([
+                    'id_workspace' => $model->id,
+                    'id_user' => $user,
+                    'id_module' => $model->id_module,
+                    'role' => $model->role
+                ])->one();
 
-            if (!$workspaceUser) {
-                $workspaceUser = new WorkspaceUser();
-                $workspaceUser->id_workspace = $model->id;
-                $workspaceUser->id_user = $user;
-                $workspaceUser->id_module = $model->id_module;
-                $workspaceUser->status = WorkspaceUser::STATUS_INACTIVE;
+                if (!$workspaceUser) {
+                    $workspaceUser = new WorkspaceUser();
+                    $workspaceUser->id_workspace = $model->id;
+                    $workspaceUser->id_user = $user;
+                    $workspaceUser->id_module = $model->id_module;
+                    $workspaceUser->status = WorkspaceUser::STATUS_INACTIVE;
+                }
+                $workspaceUser->role = $model->role;
+                $workspaceUser->managed = 0;
+                if (!$workspaceUser->save()) {
+                    throw new UnprocessableEntityHttpException(
+                        json_encode(
+                            $workspaceUser->getErrors(),
+                            JSON_UNESCAPED_UNICODE
+                        )
+                    );
+                }
             }
-            $workspaceUser->role = $model->role;
-            $workspaceUser->managed = 0;
-            if (!$workspaceUser->save()) {
-                throw new UnprocessableEntityHttpException(
-                    json_encode(
-                        $workspaceUser->getErrors(),
-                        JSON_UNESCAPED_UNICODE
-                    )
-                );
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            if ($transaction->isActive) {
+                $transaction->rollBack();
             }
+            throw $e;
         }
 
         return true;
@@ -223,29 +233,40 @@ class AssignmentController extends RestActiveController
         }
 
         $errors = [];
-        foreach ($ids as $id) {
-            $workspaceUser = WorkspaceUser::find()->where(['id_workspace_user' => $id, 'id_workspace' => $id_workspace])->one();
-            if (!$workspaceUser) {
-                $errors[] = Module::t('couldnt find this assignment in this workspace: ' . $id);
-                continue;
-            }
-            $workspaceUser->role = $role;
-            $workspaceUser->id_module = $id_module;
-            if (!Yii::$app->workspace->isAvailableRole($workspaceUser->id_module, $workspaceUser->role)) {
-                $errors[] = Module::t('Role is not available for this module: ' . $role);
-                continue;
-            }
-            if (WorkspaceUser::find()->where(['id_workspace' => $id_workspace, 'id_user' => $workspaceUser->id_user, 'id_module' => $id_module, 'role' => $role])->count() < 1) {
-                $workspaceUser->managed = 0;
-                if (!$workspaceUser->save()) {
-                    throw new UnprocessableEntityHttpException(
-                        json_encode(
-                            $workspaceUser->getErrors(),
-                            JSON_UNESCAPED_UNICODE
-                        )
-                    );
+        // A refused save rolls back the rows changed before it; ids that are skipped (not found, role not available)
+        // are reported after the others were saved, as before.
+        $transaction = WorkspaceUser::getDb()->beginTransaction();
+        try {
+            foreach ($ids as $id) {
+                $workspaceUser = WorkspaceUser::find()->where(['id_workspace_user' => $id, 'id_workspace' => $id_workspace])->one();
+                if (!$workspaceUser) {
+                    $errors[] = Module::t('couldnt find this assignment in this workspace: ' . $id);
+                    continue;
+                }
+                $workspaceUser->role = $role;
+                $workspaceUser->id_module = $id_module;
+                if (!Yii::$app->workspace->isAvailableRole($workspaceUser->id_module, $workspaceUser->role)) {
+                    $errors[] = Module::t('Role is not available for this module: ' . $role);
+                    continue;
+                }
+                if (WorkspaceUser::find()->where(['id_workspace' => $id_workspace, 'id_user' => $workspaceUser->id_user, 'id_module' => $id_module, 'role' => $role])->count() < 1) {
+                    $workspaceUser->managed = 0;
+                    if (!$workspaceUser->save()) {
+                        throw new UnprocessableEntityHttpException(
+                            json_encode(
+                                $workspaceUser->getErrors(),
+                                JSON_UNESCAPED_UNICODE
+                            )
+                        );
+                    }
                 }
             }
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            if ($transaction->isActive) {
+                $transaction->rollBack();
+            }
+            throw $e;
         }
 
         if (!empty($errors)) {
@@ -277,6 +298,9 @@ class AssignmentController extends RestActiveController
         }
 
         $workspaceUsersIds = Yii::$app->request->post('id_workspace_user');
+        if (!is_array($workspaceUsersIds) || empty($workspaceUsersIds)) {
+            throw new BadRequestHttpException(Module::t('Cant get id_workspace_user[]'));
+        }
 
         $workspaceUsers = [];
 
@@ -334,6 +358,38 @@ class AssignmentController extends RestActiveController
         return true;
     }
 
+
+    /**
+     * POST /workspace/assignment/leave
+     *
+     * The signed-in user leaves a workspace they belong to but do not own; every role they hold there is removed.
+     * Only the caller's own membership is touched, so no workspace permission is needed beyond workspaceApiAssignmentLeave.
+     *
+     * Body: id_workspace
+     *
+     * @return bool
+     */
+    public function actionLeave()
+    {
+        if (!Yii::$app->user->can('workspaceApiAssignmentLeave')) {
+            throw new ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
+        }
+        $idWorkspace = Yii::$app->request->post('id_workspace');
+        if (!is_scalar($idWorkspace) || !ctype_digit((string) $idWorkspace)) {
+            throw new BadRequestHttpException(Module::t('Cant get id_workspace'));
+        }
+        $workspace = $this->findModel((int) $idWorkspace);
+        try {
+            $removed = WorkspaceUser::leave((int) $workspace->id_workspace, (int) Yii::$app->user->id);
+        } catch (\yii\base\UserException $e) {
+            throw new UnprocessableEntityHttpException($e->getMessage());
+        }
+        if ($removed === 0) {
+            throw new NotFoundHttpException(Module::t('You are not a member of this workspace.'));
+        }
+
+        return true;
+    }
 
     /**
      * GET /workspace/assignment/assigned-users/:id

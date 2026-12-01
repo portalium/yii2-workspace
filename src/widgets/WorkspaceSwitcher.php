@@ -19,8 +19,8 @@ use portalium\user\models\User;
 class WorkspaceSwitcher extends Widget
 {
     /**
-     * @var callable|null function (WorkspaceModel[] $workspaces): array, short labels such as the
-     * subscription plan, keyed by workspace id; shown as a badge next to each workspace and in the card.
+     * @var callable|null function (WorkspaceModel[] $workspaces): array, short labels supplied by another
+     * module, keyed by workspace id; shown as a badge next to each workspace and in the card.
      * Called once with all of the user's workspaces.
      */
     public $badges;
