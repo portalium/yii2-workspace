@@ -452,7 +452,9 @@ class InvitationController extends RestActiveController
             'title' => $workspace === null ? null : $workspace->displayTitle(),
             'partial_errors' => $outcome['result'] === InvitationAcceptance::PARTIAL,
             'switched' => $outcome['switched'],
-        ], $outcome['id_workspace'] === null ? null : (int) $outcome['id_workspace'], array_filter([Invitation::findOne(['invitation_token' => (string) $token])]));
+        ], $outcome['id_workspace'] === null ? null : (int) $outcome['id_workspace'], array_filter([
+            Invitation::findOne(['invitation_token' => (string) $token]),
+        ]));
     }
 
     /**
