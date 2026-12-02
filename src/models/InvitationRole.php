@@ -2,6 +2,7 @@
 
 namespace portalium\workspace\models;
 
+use portalium\site\helpers\Route;
 use portalium\user\models\User;
 use portalium\workspace\components\InvitationSignup;
 use Yii;
@@ -93,7 +94,7 @@ class InvitationRole extends \yii\db\ActiveRecord
         $user = User::findOne(['email' => $this->email]);
 
         if ($user && Yii::$app->has('notification')) {
-            $verifyLink = Yii::$app->urlManager->createAbsoluteUrl(['workspace/invitation/accept', 'token' => $this->invitation->invitation_token]);
+            $verifyLink = Route::createUrlWeb('workspace/invitation/accept', ['token' => $this->invitation->invitation_token]);
             Yii::$app->notification->addNotification(
                 $user->id_user,
                 Module::t('You have been invited to join {workspace_name} workspace.', ['workspace_name' => $workspace->displayTitle()]),
@@ -102,12 +103,15 @@ class InvitationRole extends \yii\db\ActiveRecord
         }
         $signature = InvitationSignup::signature($this->invitation);
         $signed = $signature === null ? [] : [InvitationSignup::SIGNATURE_PARAM => $signature];
-        $acceptUrl = Yii::$app->urlManager->createAbsoluteUrl(
-            array_merge(['workspace/invitation/accept', 'token' => $this->invitation->invitation_token], $signed)
+        // Route::createUrlWeb: sent from the API app (mobile), createAbsoluteUrl adds '/api' and the link opens the API.
+        $acceptUrl = Route::createUrlWeb(
+            'workspace/invitation/accept',
+            array_merge(['token' => $this->invitation->invitation_token], $signed)
         );
         $signupUrl = ($user === null && ($signature !== null || Yii::$app->setting->getValue('auth::web_signup')))
-            ? Yii::$app->urlManager->createAbsoluteUrl(
-                array_merge(['/auth/default/signup', 'invitation' => $this->invitation->invitation_token], $signed)
+            ? Route::createUrlWeb(
+                '/auth/default/signup',
+                array_merge(['invitation' => $this->invitation->invitation_token], $signed)
             )
             : null;
 
