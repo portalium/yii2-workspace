@@ -232,6 +232,8 @@ class AssignmentController extends RestActiveController
             );
         }
 
+        $this->refuseOwnerAdminRows(WorkspaceUser::findNoGroupBy()->where(['id_workspace_user' => $ids, 'id_workspace' => $id_workspace])->all());
+
         $errors = [];
         // A refused save rolls back the rows changed before it; ids that are skipped (not found, role not available)
         // are reported after the others were saved, as before.
@@ -311,35 +313,14 @@ class AssignmentController extends RestActiveController
             }
         }
 
-        $uniqueModule = [];
-        foreach ($workspaceUsers as $workspaceUser) {
-            $uniqueModule[$workspaceUser->id_module] = $workspaceUser->id_module;
-        }
-        $workspaceAdminRoles = [];
-        foreach ($uniqueModule as $module) {
-            try {
-                $role = Yii::$app->setting->getValue($module . '::workspace::admin_role');
-                if ($role) {
-                    $workspaceAdminRoles[$module] = $role;
-                }
-            } catch (\Exception $e) {
-            }
-        }
+        // The owner always keeps the admin role of each module: a selection containing it changes nothing.
+        $this->refuseOwnerAdminRows($workspaceUsers);
 
         $deletebleWorkspaceUsers = [];
         $errors = [];
         $roleService = new WorkspaceRoleService();
-        $checkWorkspacesDataProvider = WorkspaceUser::find()
-            ->groupBy(Module::$tablePrefix . 'workspace_user.id_workspace_user')
-            ->andWhere([Module::$tablePrefix . 'workspace_user.id_workspace' => $id_workspace])
-            ->all();
         foreach ($workspaceUsers as $workspaceUser) {
-            $count = count(array_filter($checkWorkspacesDataProvider, function ($workspaceUserCount) use ($workspaceUser) {
-                return $workspaceUserCount->role == $workspaceUser->role && $workspaceUserCount->id_module == $workspaceUser->id_module;
-            }));
-            if (isset($workspaceAdminRoles[$workspaceUser->id_module]) && $workspaceUser->role == $workspaceAdminRoles[$workspaceUser->id_module] && $count < 2 && $workspaceUser->workspace->id_user == $workspaceUser->id_user) {
-                $errors[] = sprintf(Module::t('You can not remove user %s from workspace %s because he is an administrator.'), $workspaceUser->user->username, $workspaceUser->workspace->name);
-            } elseif ((int) $workspaceUser->managed === 1 && $roleService->isGivenByRole((int) $id_workspace, (int) $workspaceUser->id_user, $workspaceUser->id_module, $workspaceUser->role)) {
+            if ((int) $workspaceUser->managed === 1 && $roleService->isGivenByRole((int) $id_workspace, (int) $workspaceUser->id_user, $workspaceUser->id_module, $workspaceUser->role)) {
                 $errors[] = Module::t('{user}: {module} · {role} comes from a workspace role. Change it on the Members page.', [
                     'user' => $workspaceUser->user->username ?? $workspaceUser->id_user,
                     'module' => $workspaceUser->id_module,
@@ -495,6 +476,24 @@ class AssignmentController extends RestActiveController
         $availableRoles = $availableRoles[$moduleName] ?? [];
 
         return $availableRoles;
+    }
+
+    /**
+     * Refuses the whole request (422, nothing changed) when it would remove or change the owner's admin role of a
+     * module.
+     *
+     * @param WorkspaceUser[] $workspaceUsers
+     * @throws UnprocessableEntityHttpException
+     */
+    private function refuseOwnerAdminRows(array $workspaceUsers): void
+    {
+        foreach ($workspaceUsers as $workspaceUser) {
+            if (WorkspaceRoleService::isOwnerAdminRow($workspaceUser)) {
+                throw new UnprocessableEntityHttpException(
+                    Module::t('The workspace owner keeps the admin role of each module; it cannot be removed or changed.')
+                );
+            }
+        }
     }
 
     /**

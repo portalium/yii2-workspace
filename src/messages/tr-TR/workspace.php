@@ -314,4 +314,5 @@ return [
     'Cant get id_workspace_user[]' => 'id_workspace_user[] alınamadı',
     'The member could not be added.' => 'Üye eklenemedi.',
     'The role could not be changed.' => 'Rol değiştirilemedi.',
+    'The workspace owner keeps the admin role of each module; it cannot be removed or changed.' => 'Çalışma alanı sahibi her modülün yönetici rolünü korur; bu rol kaldırılamaz ya da değiştirilemez.',
 ];

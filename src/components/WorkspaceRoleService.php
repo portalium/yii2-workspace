@@ -848,6 +848,20 @@ class WorkspaceRoleService
     }
 
     /**
+     * Whether the row is the workspace owner's admin role of its module, which the owner always keeps.
+     */
+    public static function isOwnerAdminRow(WorkspaceUser $row): bool
+    {
+        $adminRole = self::adminRole((string) $row->id_module);
+        if ($adminRole === '' || $row->role !== $adminRole) {
+            return false;
+        }
+        $owner = Workspace::find()->select('id_user')->where(['id_workspace' => (int) $row->id_workspace])->scalar();
+
+        return $owner !== false && $owner !== null && (int) $owner === (int) $row->id_user;
+    }
+
+    /**
      * The module's workspace admin role (the role a new workspace's owner gets); '' when the module has no such setting.
      * Setting::getValue() throws for a missing setting, which a module that never got one must not turn into an error.
      */
