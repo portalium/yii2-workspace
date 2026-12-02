@@ -4,6 +4,7 @@ use yii\helpers\Url;
 use yii\helpers\Html;
 
 use portalium\workspace\Module;
+use portalium\workspace\components\WorkspaceAccess;
 
 use portalium\theme\widgets\Panel;
 use portalium\theme\widgets\GridView;
@@ -22,9 +23,16 @@ $this->params['breadcrumbs'][] = $this->title;
 <div class="workspace-index">
 
     <?php
-    $actions[] = Html::button(Module::t(''), ['class' => 'fa fa-trash btn btn-danger', 'id' => 'delete-select', 'type' => 'button']);
-    $actions[] = Html::a(Module::t(''), ['create-virtual'], ['class' => 'btn btn-warning fa fa-user-secret', 'id' => 'create-virtual-workspace', 'title' => Module::t('Create Virtual Workspace')]);
-    $actions[] = Html::a(Module::t(''), ['create'], ['class' => 'btn btn-success fa fa-plus', 'id' => 'create-workspace']);
+    // Only what the target actions allow (WorkspaceAccess, the same checks the controllers use).
+    $canBulkDelete = WorkspaceAccess::canBulkDelete();
+    $actions = [];
+    if ($canBulkDelete) {
+        $actions[] = Html::button(Module::t(''), ['class' => 'fa fa-trash btn btn-danger', 'id' => 'delete-select', 'type' => 'button']);
+    }
+    if (WorkspaceAccess::canCreate()) {
+        $actions[] = Html::a(Module::t(''), ['create-virtual'], ['class' => 'btn btn-warning fa fa-user-secret', 'id' => 'create-virtual-workspace', 'title' => Module::t('Create Virtual Workspace')]);
+        $actions[] = Html::a(Module::t(''), ['create'], ['class' => 'btn btn-success fa fa-plus', 'id' => 'create-workspace']);
+    }
     Panel::begin(['title' => Module::t('Workspace'), 'actions' => $actions]);
 
     // index WorkspaceUser, manage Workspace satırı verir
@@ -43,6 +51,7 @@ $this->params['breadcrumbs'][] = $this->title;
         'columns' => [
             [
                 'class' => 'portalium\grid\CheckboxColumn',
+                'visible' => $canBulkDelete,
                 'checkboxOptions' => function ($model) use ($ws) {
                     return ['value' => $ws($model)->id_workspace];
                 },
@@ -83,6 +92,21 @@ $this->params['breadcrumbs'][] = $this->title;
                 },
                 'template' => '{view} {update} {delete} {members} {invitation} {leave}',
                 'visibleButtons' => [
+                    'view' => function ($model) use ($ws) {
+                        return WorkspaceAccess::canView($ws($model));
+                    },
+                    'update' => function ($model) use ($ws) {
+                        return WorkspaceAccess::canUpdate($ws($model));
+                    },
+                    'delete' => function ($model) use ($ws) {
+                        return WorkspaceAccess::canDelete($ws($model));
+                    },
+                    'members' => function ($model) use ($ws) {
+                        return WorkspaceAccess::canSeeMembers($ws($model));
+                    },
+                    'invitation' => function ($model) use ($ws) {
+                        return WorkspaceAccess::canSeeInvitations($ws($model));
+                    },
                     'leave' => function ($model) use ($ws, $canLeave, $idUser) {
                         return $canLeave && (int) $ws($model)->id_user !== $idUser;
                     },

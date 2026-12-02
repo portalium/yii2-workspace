@@ -2,6 +2,7 @@
 
 namespace portalium\workspace\controllers\web;
 
+use portalium\workspace\components\WorkspaceAccess;
 use portalium\workspace\components\WorkspaceRoleService;
 use portalium\workspace\models\WorkspaceRole;
 use yii\base\UserException;
@@ -60,7 +61,7 @@ class InvitationController extends WebController
      */
     public function actionIndex($id)
     {
-        if (!\Yii::$app->user->can('workspaceWebDefaultView', ['id_module' => 'workspace', 'model' => $this->findWorkspace($id)])) {
+        if (!WorkspaceAccess::canSeeInvitations($this->findWorkspace($id))) {
             throw new \yii\web\ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
         }
 

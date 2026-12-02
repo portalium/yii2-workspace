@@ -4,6 +4,7 @@ namespace portalium\workspace\controllers\web;
 
 use portalium\user\models\User;
 use portalium\web\Controller as WebController;
+use portalium\workspace\components\WorkspaceAccess;
 use portalium\workspace\components\WorkspaceRoleService;
 use portalium\workspace\models\Workspace;
 use portalium\workspace\models\WorkspaceAccessRequest;
@@ -37,7 +38,9 @@ class MemberController extends WebController
     public function actionIndex($id)
     {
         $workspace = $this->findWorkspace($id);
-        $this->requireWorkspace('workspaceWebMemberIndex', $workspace);
+        if (!WorkspaceAccess::canSeeMembers($workspace)) {
+            throw new ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
+        }
         $idWorkspace = (int) $workspace->id_workspace;
 
         return $this->render('index', [
