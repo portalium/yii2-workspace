@@ -132,6 +132,23 @@ class InvitationRole extends \yii\db\ActiveRecord
             ->send();
     }
 
+    /**
+     * Only a pending role can still be accepted; an accepted or rejected one cannot. The column is NOT NULL with
+     * default 0 (m180323_184343); null is treated as pending for rows written outside the model.
+     */
+    public function isPending(): bool
+    {
+        return $this->status === null || (int) $this->status === self::STATUS_PENDING;
+    }
+
+    /**
+     * Query condition matching the rows isPending() accepts.
+     */
+    public static function pendingCondition(string $column = 'status'): array
+    {
+        return ['or', [$column => null], [$column => self::STATUS_PENDING]];
+    }
+
     public function accept()
     {
         $this->status = self::STATUS_ACCEPTED;

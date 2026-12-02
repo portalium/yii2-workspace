@@ -5,6 +5,7 @@ namespace portalium\workspace\controllers\web;
 use Yii;
 use yii\filters\VerbFilter;
 use portalium\workspace\Module;
+use portalium\workspace\components\WorkspaceAccess;
 use yii\web\NotFoundHttpException;
 use portalium\workspace\models\Workspace;
 use portalium\web\Controller as WebController;
@@ -87,7 +88,7 @@ class DefaultController extends WebController
      */
     public function actionView($id)
     {
-        if (!\Yii::$app->user->can('workspaceWebDefaultView', ['id_module' => 'workspace', 'model' => $this->findModel($id)])) {
+        if (!WorkspaceAccess::canView($this->findModel($id))) {
             throw new \yii\web\ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
         }
 
@@ -106,7 +107,7 @@ class DefaultController extends WebController
         $model = new Workspace();
         $model->id_user = Yii::$app->user->id;
         // Yeni kaydın sahibi oturumdaki kullanıcıdır; ForWorkspace kuralı sahipliğe baktığı için model verilir.
-        if (!\Yii::$app->user->can('workspaceWebDefaultCreate', ['id_module' => 'workspace', 'model' => $model])) {
+        if (!WorkspaceAccess::canCreate($model)) {
             throw new \yii\web\ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
         }
         if (!Yii::$app->workspace->checkSupportRoles()) {
@@ -138,7 +139,7 @@ class DefaultController extends WebController
         $model = new Workspace();
         $model->id_user = Yii::$app->user->id;
         // Yeni kaydın sahibi oturumdaki kullanıcıdır; ForWorkspace kuralı sahipliğe baktığı için model verilir.
-        if (!\Yii::$app->user->can('workspaceWebDefaultCreate', ['id_module' => 'workspace', 'model' => $model])) {
+        if (!WorkspaceAccess::canCreate($model)) {
             throw new \yii\web\ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
         }
         $model->is_virtual = Workspace::IS_VIRTUAL_TRUE;
@@ -172,7 +173,7 @@ class DefaultController extends WebController
      */
     public function actionUpdate($id)
     {
-        if (!\Yii::$app->user->can('workspaceWebDefaultUpdate', ['id_module' => 'workspace', 'model' => $this->findModel($id)])) {
+        if (!WorkspaceAccess::canUpdate($this->findModel($id))) {
             throw new \yii\web\ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
         }
         if (!Yii::$app->workspace->checkSupportRoles()) {
@@ -205,7 +206,7 @@ class DefaultController extends WebController
      */
     public function actionDelete($id)
     {
-        if (!\Yii::$app->user->can('workspaceWebDefaultDelete', ['id_module' => 'workspace', 'model' => $this->findModel($id)])) {
+        if (!WorkspaceAccess::canDelete($this->findModel($id))) {
             throw new \yii\web\ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
         }
         $transaction = Yii::$app->db->beginTransaction();
@@ -239,8 +240,9 @@ class DefaultController extends WebController
 
     protected function actionMultipleDelete($selectedItems)
     {
-        if (!\Yii::$app->user->can('workspaceWebDefaultDelete', ['id_module' => 'workspace']))
+        if (!WorkspaceAccess::canBulkDelete()) {
             throw new \yii\web\ForbiddenHttpException(Module::t('You are not allowed to access this page.'));
+        }
 
         Workspace::deleteAll(['id_workspace' => $selectedItems]);
 

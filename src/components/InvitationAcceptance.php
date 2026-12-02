@@ -37,6 +37,7 @@ class InvitationAcceptance
     public const SHARED_LINK = 'shared_link';
     public const WRONG_ACCOUNT = 'wrong_account';
     public const ALREADY_ACCEPTED = 'already_accepted';
+    public const REJECTED = 'rejected';
     public const EXPIRED = 'expired';
     public const ROLE_UNAVAILABLE = 'role_unavailable';
     public const FAILED = 'failed';
@@ -178,9 +179,11 @@ class InvitationAcceptance
             return $result;
         }
 
-        $result['pending'] = array_values(array_filter($roles, static fn (InvitationRole $role) => (int) $role->status !== InvitationRole::STATUS_ACCEPTED));
+        // Only pending roles can be accepted: a rejected role stays rejected.
+        $result['pending'] = array_values(array_filter($roles, static fn (InvitationRole $role) => $role->isPending()));
         if ($result['pending'] === []) {
-            $result['outcome'] = $this->outcome(self::ALREADY_ACCEPTED, $idWorkspace);
+            $rejected = array_filter($roles, static fn (InvitationRole $role) => (int) $role->status === InvitationRole::STATUS_REJECTED);
+            $result['outcome'] = $this->outcome($rejected === [] ? self::ALREADY_ACCEPTED : self::REJECTED, $idWorkspace);
         } elseif (strtotime((string) $invitation->date_expire) <= time()) {
             $result['outcome'] = $this->outcome(self::EXPIRED, $idWorkspace, 0, (string) $invitation->date_expire);
         }
@@ -283,7 +286,8 @@ class InvitationAcceptance
     }
 
     /**
-     * Rol satırını yalnız hâlâ bekliyorsa kabul edilmiş yapar; tam bir satır etkilenmezse false.
+     * Marks the role accepted only while it is still pending (not accepted, not rejected); false unless exactly one
+     * row changed.
      */
     private function markAccepted(InvitationRole $role): bool
     {
@@ -292,7 +296,7 @@ class InvitationAcceptance
             [
                 'and',
                 ['id_invitation_role' => $role->id_invitation_role],
-                ['or', ['status' => null], ['<>', 'status', InvitationRole::STATUS_ACCEPTED]],
+                InvitationRole::pendingCondition(),
             ]
         );
         if ($changed !== 1) {
@@ -344,6 +348,8 @@ class InvitationAcceptance
                 );
             case self::ALREADY_ACCEPTED:
                 return Module::t('This invitation has already been accepted.');
+            case self::REJECTED:
+                return Module::t('This invitation was declined. Ask the person who invited you for a new invitation.');
             case self::EXPIRED:
                 return Module::t('This invitation expired on {date}. Ask the person who invited you for a new invitation.', [
                     'date' => substr((string) $outcome['date_expire'], 0, 16),
