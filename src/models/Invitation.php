@@ -409,7 +409,7 @@ class Invitation extends \yii\db\ActiveRecord
     }
 
     /**
-     * Davet edilecek adreslerden bu çalışma alanının üyesi olanlar ve bekleyen (kabul edilmemiş, süresi geçmemiş)
+     * Davet edilecek adreslerden bu çalışma alanının üyesi olanlar ve bekleyen (kabul ya da reddedilmemiş, süresi geçmemiş)
      * daveti olanlar. Bu adreslere davet açılmaz (karar 13): üyeye davet gitmez, bekleyen davet ✈ ile yeniden
      * gönderilir. Bağlantısı boşalmış bekleyen davet de bekleyen sayılır. Üye olan adres "bekleyen" listesinde
      * tekrar edilmez.
@@ -433,7 +433,7 @@ class Invitation extends \yii\db\ActiveRecord
             ->distinct()
             ->innerJoin(['i' => self::tableName()], 'i.id_invitation = r.id_invitation')
             ->where(['i.id_workspace' => $idWorkspace, 'r.email' => $emails])
-            ->andWhere(['or', ['r.status' => null], ['<>', 'r.status', InvitationRole::STATUS_ACCEPTED]])
+            ->andWhere(InvitationRole::pendingCondition('r.status'))
             ->andWhere(['>', 'i.date_expire', date('Y-m-d H:i:s')])
             ->column();
         $members = array_values(array_intersect($emails, array_map([self::class, 'normalizeEmail'], $memberEmails)));
