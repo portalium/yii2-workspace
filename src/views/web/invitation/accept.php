@@ -32,6 +32,7 @@ InvitationAsset::register($this);
 
 $alertTypes = [
     InvitationAcceptance::ALREADY_ACCEPTED => 'info',
+    InvitationAcceptance::REJECTED => 'warning',
     InvitationAcceptance::NOT_FOUND => 'danger',
     InvitationAcceptance::FAILED => 'danger',
 ];

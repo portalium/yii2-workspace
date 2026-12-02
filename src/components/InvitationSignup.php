@@ -117,7 +117,7 @@ class InvitationSignup
     }
 
     /**
-     * Token'ın ait olduğu, kabul edilmemiş rolü olan, süresi dolmamış, tek adresli davet ve adresi.
+     * The invitation of the token, with a still pending role, not expired and for a single address, and that address.
      *
      * @return array{invitation:Invitation, email:string}|null
      */
@@ -140,7 +140,7 @@ class InvitationSignup
         }
 
         foreach ($roles as $role) {
-            if ((int) $role->status !== InvitationRole::STATUS_ACCEPTED) {
+            if ($role->isPending()) {
                 return ['invitation' => $invitation, 'email' => $email];
             }
         }
