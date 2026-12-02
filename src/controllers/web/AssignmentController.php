@@ -152,6 +152,7 @@ class AssignmentController extends WebController
         $id_module = Yii::$app->request->post('id_module');
 
         $workspaceUsers = WorkspaceUser::findNoGroupBy()->where(['id_workspace_user' => $workspaceUsers, 'id_workspace' => $id_workspace])->all();
+        $this->refuseOwnerAdminRows($workspaceUsers);
 
         $this->saveAll(function () use ($workspaceUsers, $role, $id_module, $id_workspace) {
             foreach ($workspaceUsers as $workspaceUser) {
@@ -192,33 +193,12 @@ class AssignmentController extends WebController
         Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
         $workspaceUsersIds = Yii::$app->request->post('selected_values');
         $workspaceUsers = WorkspaceUser::findNoGroupBy()->where(['id_workspace_user' => $workspaceUsersIds, 'id_workspace' => $id_workspace])->all();
-        $uniqueModule = [];
-        $workspaceAdminRoles = [];
-        foreach ($workspaceUsers as $workspaceUser) {
-            $uniqueModule[$workspaceUser->id_module] = $workspaceUser->id_module;
-        }
-        foreach ($uniqueModule as $module) {
-            try {
-                $role = Yii::$app->setting->getValue($module . '::workspace::admin_role');
-                if ($role) {
-                    $workspaceAdminRoles[$module] = $role;
-                }
-            } catch (\Exception $e) {
-            }
-        }
+        // The owner always keeps the admin role of each module: a selection containing it changes nothing.
+        $this->refuseOwnerAdminRows($workspaceUsers);
         $deletebleWorkspaceUsers = [];
         $roleService = new WorkspaceRoleService();
-        $checkWorkspacesDataProvider = WorkspaceUser::find()
-            ->groupBy(Module::$tablePrefix . 'workspace_user.id_workspace_user')
-            ->andWhere([Module::$tablePrefix . 'workspace_user.id_workspace' => $id_workspace])
-            ->all();
         foreach ($workspaceUsers as $workspaceUser) {
-            $count = count(array_filter($checkWorkspacesDataProvider, function ($workspaceUserCount) use ($workspaceUser) {
-                return $workspaceUserCount->role == $workspaceUser->role && $workspaceUserCount->id_module == $workspaceUser->id_module;
-            }));
-            if (isset($workspaceAdminRoles[$workspaceUser->id_module]) && $workspaceUser->role == $workspaceAdminRoles[$workspaceUser->id_module] && $count < 2 && $workspaceUser->workspace->id_user == $workspaceUser->id_user) {
-                Yii::$app->session->addFlash('error', sprintf(Module::t('You can not remove user %s from workspace %s because he is an administrator.'), $workspaceUser->user->username, $workspaceUser->workspace->name));
-            } elseif ((int) $workspaceUser->managed === 1 && $roleService->isGivenByRole((int) $id_workspace, (int) $workspaceUser->id_user, $workspaceUser->id_module, $workspaceUser->role)) {
+            if ((int) $workspaceUser->managed === 1 && $roleService->isGivenByRole((int) $id_workspace, (int) $workspaceUser->id_user, $workspaceUser->id_module, $workspaceUser->role)) {
                 Yii::$app->session->addFlash('error', Module::t('{user}: {module} · {role} comes from a workspace role. Change it on the Members page.', [
                     'user' => $workspaceUser->user->username ?? $workspaceUser->id_user,
                     'module' => $workspaceUser->id_module,
@@ -226,7 +206,6 @@ class AssignmentController extends WebController
                 ]));
             } else {
                 $deletebleWorkspaceUsers[] = $workspaceUser->id_workspace_user;
-                unset($checkWorkspacesDataProvider[array_search($workspaceUser, $workspaceUsers)]);
             }
         }
         WorkspaceUser::deleteAll(['id_workspace_user' => $deletebleWorkspaceUsers]);
@@ -340,6 +319,24 @@ class AssignmentController extends WebController
                 $out[] = ['id' => $value, 'name' => $value];
             }
             return json_encode(['output' => $out, 'selected' => '']);
+        }
+    }
+
+    /**
+     * Refuses the whole request (422, nothing changed) when it would remove or change the owner's admin role of a
+     * module; the page script shows the message, so no flash is added.
+     *
+     * @param WorkspaceUser[] $workspaceUsers
+     * @throws UnprocessableEntityHttpException
+     */
+    private function refuseOwnerAdminRows(array $workspaceUsers): void
+    {
+        foreach ($workspaceUsers as $workspaceUser) {
+            if (WorkspaceRoleService::isOwnerAdminRow($workspaceUser)) {
+                throw new UnprocessableEntityHttpException(
+                    Module::t('The workspace owner keeps the admin role of each module; it cannot be removed or changed.')
+                );
+            }
         }
     }
 
